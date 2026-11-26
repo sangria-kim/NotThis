@@ -1,0 +1,83 @@
+"use strict";
+// Offline packaging on macOS/Linux. The installer contains the Windows runtime.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const root = path.resolve(__dirname, "..");
+const archive = process.argv[2] || process.env.ELECTRON_WIN_ZIP;
+if (!archive)
+  throw new Error(
+    "Electron 45.0.0 win32-x64 ZIP 경로를 인자 또는 ELECTRON_WIN_ZIP으로 지정하세요.",
+  );
+const sha = (file) =>
+  crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+if (
+  sha(archive) !==
+  "ae53887a23bb640369c93dbd38c408a2af5c0deb86f2fa76c6c244cb444b7f47"
+)
+  throw new Error("Electron ZIP 체크섬이 일치하지 않습니다.");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "af-package-"));
+const payload = path.join(temp, "runtime");
+const dist = path.join(root, "dist");
+fs.mkdirSync(dist, { recursive: true });
+fs.mkdirSync(payload);
+try {
+  execFileSync("unzip", ["-q", path.resolve(archive), "-d", payload]);
+  if (
+    fs.readFileSync(path.join(payload, "version"), "utf8").trim() !== "45.0.0"
+  )
+    throw new Error("Electron 버전을 확인해 주세요.");
+  fs.renameSync(
+    path.join(payload, "electron.exe"),
+    path.join(payload, "MarkupNote.exe"),
+  );
+  fs.rmSync(path.join(payload, "resources", "default_app.asar"));
+  const resources = path.join(payload, "resources", "app");
+  fs.mkdirSync(resources);
+  for (const item of ["desktop", "native", "renderer", "package.json"])
+    fs.cpSync(path.join(root, item), path.join(resources, item), {
+      recursive: true,
+    });
+  const deletes = [];
+  function manifest(rel) {
+    for (const entry of fs.readdirSync(path.join(payload, rel), {
+      withFileTypes: true,
+    })) {
+      const child = path.join(rel, entry.name),
+        win = child.split(path.sep).join("\\");
+      if (entry.isDirectory()) {
+        manifest(child);
+        deletes.push('RMDir "$INSTDIR\\' + win + '"');
+      } else deletes.push('Delete "$INSTDIR\\' + win + '"');
+    }
+  }
+  manifest("");
+  const manifestFile = path.join(temp, "remove.nsh");
+  fs.writeFileSync(manifestFile, deletes.join("\n"));
+  const filename = "MarkupNote-1.0.0-win-x64-setup.exe",
+    installer = path.join(temp, filename);
+  execFileSync(
+    "makensis",
+    [
+      "-V2",
+      "-DOUTPUT_EXE=" + installer,
+      "-DPAYLOAD=" + payload,
+      "-DDELETE_MANIFEST=" + manifestFile,
+      path.join(root, "installer/windows.nsi"),
+    ],
+    { stdio: "inherit" },
+  );
+  const hash = sha(installer);
+  fs.copyFileSync(installer, path.join(dist, filename));
+  fs.writeFileSync(
+    path.join(dist, filename + ".sha256"),
+    hash + "  " + filename + "\n",
+  );
+  console.log(
+    filename + " · " + fs.statSync(installer).size + " bytes · SHA-256 " + hash,
+  );
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

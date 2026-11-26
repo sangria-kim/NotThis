@@ -1,0 +1,30 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: 10px 16px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #152f33;
+  font:
+    15px system-ui,
+    sans-serif;
+  background: #f4f9f7;
+}
+span {
+  margin-left: 14px;
+  color: #45605f;
+  font-size: 13px;
+}
+button {
+  font: inherit;
+  border: 0;
+  background: #006e60;
+  color: #fff;
+  border-radius: 7px;
+  padding: 8px 15px;
+  cursor: pointer;
+}

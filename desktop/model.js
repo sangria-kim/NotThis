@@ -1,0 +1,226 @@
+"use strict";
+const path = require("node:path");
+const fs = require("node:fs/promises");
+const { randomUUID } = require("node:crypto");
+
+const MAX_AREA = 32_000_000;
+const MAX_BYTES = 200 * 1024 * 1024;
+const PREFIX = "data:image/png;base64,";
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+function size(width, height) {
+  check(
+    Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width > 0 &&
+      height > 0 &&
+      width <= 16384 &&
+      height <= 16384 &&
+      width * height <= MAX_AREA,
+    "지원하는 이미지 크기를 초과했거나 이미지가 손상되었습니다.",
+  );
+}
+function string(s, max = 256) {
+  return typeof s === "string" && s.length > 0 && s.length <= max;
+}
+function point(p) {
+  return p && [p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
+}
+function pngData(data, width, height) {
+  check(
+    typeof data === "string" &&
+      data.startsWith(PREFIX) &&
+      data.length <= MAX_BYTES &&
+      data.length > PREFIX.length,
+    "PNG 스냅샷을 읽을 수 없습니다.",
+  );
+  const bytes = Buffer.from(data.slice(PREFIX.length), "base64");
+  check(
+    bytes.toString("base64") === data.slice(PREFIX.length) &&
+      bytes.length >= 45 &&
+      bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) &&
+      bytes.toString("ascii", 12, 16) === "IHDR" &&
+      bytes.readUInt32BE(16) === width &&
+      bytes.readUInt32BE(20) === height &&
+      bytes.toString("ascii", bytes.length - 8, bytes.length - 4) === "IEND",
+    "PNG 스냅샷의 내용과 화면 크기가 일치하지 않습니다.",
+  );
+  return bytes;
+}
+function validate(project, decode) {
+  check(
+    project && project.version === 1,
+    "지원하지 않는 프로젝트 형식 또는 버전입니다.",
+  );
+  const src = project.source;
+  check(
+    src &&
+      string(src.name, 1024) &&
+      ["image", "html", "pptx"].includes(src.kind) &&
+      (src.originalPath === undefined || string(src.originalPath, 32767)),
+    "원본 정보가 올바르지 않습니다.",
+  );
+  check(
+    Array.isArray(project.screens) &&
+      project.screens.length > 0 &&
+      project.screens.length <= 500,
+    "프로젝트 화면 목록이 올바르지 않습니다.",
+  );
+  const ids = new Set();
+  const addId = (id) => {
+    check(
+      string(id) && !ids.has(id),
+      "중복되었거나 올바르지 않은 식별자가 있습니다.",
+    );
+    ids.add(id);
+  };
+  let total = 0;
+  for (const s of project.screens) {
+    check(s && string(s.label, 1024), "화면 이름을 확인해 주세요.");
+    addId(s.id);
+    size(s.width, s.height);
+    if (src.kind === "pptx")
+      check(
+        Number.isInteger(s.slide) && s.slide > 0,
+        "슬라이드 번호가 올바르지 않습니다.",
+      );
+    if (src.kind === "html")
+      check(
+        s.capture &&
+          [s.capture.x, s.capture.y].every(Number.isFinite) &&
+          [s.capture.width, s.capture.height].every(
+            (n) => Number.isFinite(n) && n > 0,
+          ),
+        "HTML 캡처 정보가 올바르지 않습니다.",
+      );
+    const bytes = pngData(s.png, s.width, s.height);
+    total += s.png.length;
+    check(total < MAX_BYTES, "프로젝트 용량이 200MB를 초과했습니다.");
+    if (decode) decode(bytes, s.width, s.height);
+    check(
+      Array.isArray(s.annotations) && s.annotations.length <= 10000,
+      "주석 목록이 올바르지 않습니다.",
+    );
+    const numbers = new Set();
+    for (const a of s.annotations) {
+      check(
+        a && ["pin", "stroke"].includes(a.type),
+        "주석 종류가 올바르지 않습니다.",
+      );
+      addId(a.id);
+      check(
+        Number.isSafeInteger(a.number) &&
+          a.number > 0 &&
+          !numbers.has(a.number),
+        "주석 번호가 올바르지 않습니다.",
+      );
+      numbers.add(a.number);
+      check(
+        typeof a.memo === "string" && a.memo.length <= 20000,
+        "메모는 20,000자 이내로 입력해 주세요.",
+      );
+      check(
+        a.type === "pin"
+          ? point(a.point)
+          : Array.isArray(a.points) &&
+              a.points.length >= 2 &&
+              a.points.length <= 10000 &&
+              a.points.every(point),
+        "주석 좌표가 올바르지 않습니다.",
+      );
+    }
+  }
+  check(
+    project.screens.some((s) => s.id === project.activeId),
+    "선택한 화면을 찾지 못했습니다.",
+  );
+  return project;
+}
+function jpegSize(bytes) {
+  let off = 2;
+  while (off + 4 <= bytes.length && bytes[off] === 0xff) {
+    while (bytes[off] === 0xff) off++;
+    const marker = bytes[off++];
+    if (marker === 0xda || marker === 0xd9 || off + 2 > bytes.length) break;
+    const len = bytes.readUInt16BE(off);
+    if (len < 2 || off + len > bytes.length) break;
+    if (
+      [
+        0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce,
+        0xcf,
+      ].includes(marker) &&
+      len >= 8
+    ) {
+      size(bytes.readUInt16BE(off + 5), bytes.readUInt16BE(off + 3));
+      return;
+    }
+    off += len;
+  }
+  throw new Error("JPG 이미지의 크기를 확인할 수 없습니다.");
+}
+async function readLimited(file, max = MAX_BYTES) {
+  const h = await fs.open(file, "r");
+  try {
+    const st = await h.stat();
+    check(
+      st.isFile() && st.size > 0 && st.size <= max,
+      "빈 파일이거나 지원 용량을 초과했습니다.",
+    );
+    return await h.readFile();
+  } finally {
+    await h.close();
+  }
+}
+function localPath(file) {
+  return (
+    typeof file === "string" &&
+    path.isAbsolute(file) &&
+    !/^(?:\\\\|\/\/)/.test(file)
+  );
+}
+async function sameFile(a, b) {
+  if (!localPath(a) || !localPath(b)) return false;
+  const normalize = (f) =>
+    process.platform === "win32"
+      ? path.resolve(f).toLowerCase()
+      : path.resolve(f);
+  if (normalize(a) === normalize(b)) return true;
+  try {
+    const [x, y] = await Promise.all([
+      fs.stat(a, { bigint: true }),
+      fs.stat(b, { bigint: true }),
+    ]);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+async function writeAtomic(file, bytes, protectedPaths) {
+  check(localPath(file), "로컬 디스크의 저장 위치를 선택해 주세요.");
+  for (const p of protectedPaths)
+    check(
+      !(await sameFile(p, file)),
+      "원본과 다른 위치 또는 이름으로 저장해 주세요.",
+    );
+  const temp = path.join(path.dirname(file), ".af-" + randomUUID() + ".tmp");
+  try {
+    await fs.writeFile(temp, bytes, { flag: "wx" });
+    await fs.rename(temp, file);
+  } finally {
+    await fs.rm(temp, { force: true }).catch(() => {});
+  }
+}
+module.exports = {
+  localPath,
+  jpegSize,
+  validate,
+  size,
+  pngData,
+  readLimited,
+  sameFile,
+  writeAtomic,
+  check,
+  MAX_BYTES,
+  PREFIX,
+};
