@@ -25,6 +25,9 @@ function Install-Test([string]$Path, [int]$Expected) {
     if ($result.ExitCode -ne $Expected) { throw "Install returned $($result.ExitCode), expected $Expected for $Path" }
 }
 function Assert-Installed([string]$Path) {
+    if ((Get-ItemProperty -LiteralPath $reg -Name DisplayName).DisplayName -ne '이거 아니야') { throw 'Wrong registered display name' }
+    $programs = [Environment]::GetFolderPath('Programs')
+    if (!(Test-Path -LiteralPath (Join-Path $programs '이거 아니야.lnk'))) { throw 'Missing renamed Start menu shortcut' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'MarkupNote.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
     if ((Get-ItemProperty -LiteralPath $reg -Name InstallLocation).InstallLocation -ne $Path) { throw 'Wrong registered installation path' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'samples\sample.md') -PathType Leaf)) { throw "Missing samples at $Path" }

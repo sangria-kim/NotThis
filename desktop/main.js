@@ -315,7 +315,7 @@ app.whenReady().then(async () => {
     backgroundColor: "#f5f7f5",
     webPreferences: prefs,
     show: false,
-    title: "마크업 노트",
+    title: "이거 아니야",
   });
   lockContents(main.webContents);
   main.on("close", (e) => {

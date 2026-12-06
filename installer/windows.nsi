@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
-Name "마크업 노트"
+!define DISPLAY_NAME "이거 아니야"
+Name "${DISPLAY_NAME}"
 OutFile "${OUTPUT_EXE}"
 !define MARKUP_REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote"
 !define DEFAULT_DIR "$LOCALAPPDATA\Programs\MarkupNote"
@@ -11,12 +12,12 @@ SetCompressor zlib
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 !define MUI_ABORTWARNING
-!define MUI_DIRECTORYPAGE_TEXT_TOP "마크업 노트를 설치할 폴더를 선택하세요. 새로 설치할 때는 비어 있는 폴더를 사용하세요."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "앱을 설치할 폴더를 선택하세요. 새로 설치할 때는 비어 있는 폴더를 사용하세요."
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MarkupNote.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "마크업 노트 실행"
+!define MUI_FINISHPAGE_RUN_TEXT "${DISPLAY_NAME} 실행"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -56,7 +57,7 @@ Function CheckInstallDirectory
   StrCmp $INSTDIR "" invalid
   StrCmp $ExistingDir "" checkEmpty
   StrCmp $INSTDIR $ExistingDir ok
-  Push "이미 설치된 마크업 노트가 있습니다. 설치 위치를 바꾸려면 Windows 설정에서 기존 앱을 제거한 뒤 다시 설치하세요. 저장한 메모 파일은 제거되지 않습니다."
+  Push "이미 설치된 버전이 있습니다. 설치 위치를 바꾸려면 Windows 설정에서 기존 앱을 제거한 뒤 다시 설치하세요. 저장한 메모 파일은 제거되지 않습니다."
   Return
 checkEmpty:
   ; Drives and system folders are not application directories.
@@ -162,21 +163,24 @@ Section
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed
-  CreateShortcut "$SMPROGRAMS\마크업 노트.lnk" "$INSTDIR\MarkupNote.exe"
-  WriteRegStr HKCU "${MARKUP_REG}" "DisplayName" "마크업 노트"
+  CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\MarkupNote.exe"
+  IfErrors installFailed
+  Delete "$SMPROGRAMS\마크업 노트.lnk"
+  WriteRegStr HKCU "${MARKUP_REG}" "DisplayName" "${DISPLAY_NAME}"
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${MARKUP_REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayIcon" "$INSTDIR\MarkupNote.exe"
   WriteRegStr HKCU "${MARKUP_REG}" "InstallLocation" "$INSTDIR"
   Goto finish
 installFailed:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "설치 폴더에 프로그램을 저장하지 못했습니다. 마크업 노트가 실행 중이면 종료한 뒤 다시 시도하세요." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "설치 폴더에 프로그램을 저장하지 못했습니다. 앱이 실행 중이면 종료한 뒤 다시 시도하세요." /SD IDOK
   SetErrorLevel 3
   Abort
 finish:
 SectionEnd
 Section "Uninstall"
   SetShellVarContext current
+  Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
   Delete "$SMPROGRAMS\마크업 노트.lnk"
   DeleteRegKey HKCU "${MARKUP_REG}"
   !include "${DELETE_MANIFEST}"
