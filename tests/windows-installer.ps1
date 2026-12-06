@@ -12,7 +12,7 @@ $null = New-Item -ItemType Directory -Path $payload
 Set-Content -LiteralPath (Join-Path $payload 'MarkupNote.exe') -Value 'test fixture only'
 $manifest = Join-Path $root 'remove.nsh'
 Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\MarkupNote.exe"'
-$installer = Join-Path $root 'setup.exe'
+$installer = Join-Path $root 'MarkupNote-path-fixture-installer.exe'
 & $nsis /WX /V2 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DDELETE_MANIFEST=$manifest" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
 
