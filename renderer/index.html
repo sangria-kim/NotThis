@@ -12,122 +12,40 @@
   </head>
   <body>
     <header class="appbar">
-      <button id="homeBtn" class="brand" aria-label="처음 화면">
-        <span class="brandmark" aria-hidden="true">✳</span>마크업 노트</button
-      ><span class="barsep"></span><span id="crumb">작업 공간</span>
-      <div class="spacer"></div>
-      <span id="stateLabel"></span
-      ><button id="resume" hidden>편집으로 돌아가기</button
-      ><button id="save" hidden>프로젝트 저장</button
-      ><button id="export" class="primary" hidden>PNG 내보내기</button>
+      <button id="choose">파일 열기</button>
+      <button id="save" class="primary" disabled>파일 저장</button>
+      <div class="spacer"></div><span id="stateLabel"></span>
     </header>
     <main id="home">
-      <div class="welcome">
-        <span class="eyebrow"><i></i>로컬 작업 공간</span>
-        <h1>피드백을 남길 파일을 여세요.</h1>
-        <p>이미지, 웹 화면, 슬라이드 위에 표시하고 메모를 더하세요.</p>
-        <div class="homegrid">
-          <div class="drop" id="drop">
-            <div class="paper-icon" aria-hidden="true">
-              <div class="back"></div>
-              <div class="front"><i></i><i></i><i></i></div>
-              <b>1</b>
-            </div>
-            <h2>여기에 파일을 놓으세요</h2>
-            <p>PNG · JPG · HTML · PPTX</p>
-            <button class="primary" id="choose">파일 선택</button>
-          </div>
-          <div class="entries">
-            <div>
-              <h2>경로로 열기</h2>
-              <p>컴퓨터에 저장된 파일의 전체 경로를 입력하세요.</p>
-              <form id="pathForm">
-                <input
-                  id="path"
-                  aria-label="파일 경로"
-                  placeholder="파일 경로 입력"
-                  autocomplete="off"
-                  spellcheck="false"
-                /><button>열기</button>
-              </form>
-            </div>
-            <div>
-              <h2>저장한 작업 이어가기</h2>
-              <p>배경 화면과 메모가 담긴 프로젝트를 여세요.</p>
-              <button id="openProject">
-                프로젝트 열기 <span aria-hidden="true">↗</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div class="welcome"><div class="drop" id="drop">
+        <h2>파일을 열거나 여기에 놓으세요</h2><p>HTML · 이미지 · Markdown</p>
+      </div></div>
     </main>
     <main id="workspace" hidden>
       <section class="workhead">
-        <div>
-          <span id="kind" class="eyebrow"></span>
-          <h1 id="fileName"></h1>
-        </div>
+        <div><span id="kind" class="eyebrow"></span><h1 id="fileName"></h1></div>
         <div class="spacer"></div>
-        <label id="screenPicker"
-          >화면 선택
-          <select id="screenSelect"></select
-        ></label>
+        <label id="screenPicker">화면 선택 <select id="screenSelect"></select></label>
       </section>
       <div class="workgrid">
         <section class="board">
-          <div class="toolbar">
-            <strong id="boardTitle"></strong>
-            <div id="tools" hidden>
-              <button data-tool="select" title="표시 선택 및 이동">선택</button
-              ><button data-tool="pin">번호 핀</button
-              ><button data-tool="stroke">자유선</button>
-            </div>
-            <div class="spacer"></div>
-            <div class="zoom">
-              <button id="minus" aria-label="축소">−</button
-              ><button id="fit" title="화면에 맞춤">맞춤</button
-              ><button id="plus" aria-label="확대">+</button>
-            </div>
+          <div class="toolbar"><strong>화면</strong><div class="spacer"></div>
+            <label>확대 <input id="zoom" type="range" min="0.5" max="3" step="0.1" value="1" /></label>
           </div>
-          <div id="viewport">
-            <div id="sheet">
-              <canvas
-                id="canvas"
-                aria-label="산출물 화면과 주석"
-                tabindex="0"
-              ></canvas>
-            </div>
-          </div>
-          <div class="boardfoot">
-            <span id="hint"></span><span id="dims"></span>
-          </div>
+          <div id="viewport"><div id="sheet"><canvas id="canvas" aria-label="산출물 화면과 메모" tabindex="0"></canvas></div></div>
+          <div class="boardfoot"><span id="hint">클릭: 메모 추가 · 번호 드래그: 이동 · 번호 우클릭: 삭제</span><span id="dims"></span></div>
         </section>
-        <aside>
-          <div id="previewPanel">
-            <span class="eyebrow">미리보기</span>
-            <h2>이 화면에 메모하기</h2>
-            <p id="previewHint"></p>
-            <button class="primary" id="edit">주석 편집 시작</button>
-          </div>
-          <div id="editPanel" hidden>
-            <div class="asideHead">
-              <h2>메모 <small id="count"></small></h2>
-              <button id="copy">메모 복사</button>
-            </div>
-            <div id="notes"></div>
-          </div>
-        </aside>
+        <aside><div class="asideHead"><h2>메모 <small id="count"></small></h2></div><div id="notes"></div></aside>
       </div>
     </main>
     <div id="busy" class="overlay" hidden>
       <div><span class="spinner"></span><b id="busyText"></b></div>
     </div>
     <div id="toast" role="status" aria-live="polite" hidden>
-      <span id="toastText"></span
-      ><button id="hideToast" aria-label="메시지 닫기">×</button>
+      <span id="toastText"></span>
     </div>
     <script src="drawing.js"></script>
+    <script src="markdown.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

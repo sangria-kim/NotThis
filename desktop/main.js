@@ -5,7 +5,6 @@ const {
   WebContentsView,
   ipcMain,
   dialog,
-  clipboard,
   nativeImage,
   protocol,
   session,
@@ -20,14 +19,12 @@ const {
   validate,
   size,
   readLimited,
-  writeAtomic,
   check,
   pngData,
   MAX_BYTES,
 } = require("./model");
 const { serve } = require("./local-html");
-const { readSlides } = require("./slides");
-const { copyMemo } = require("./clipboard");
+const { writeBundle } = require("./save-bundle");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -40,9 +37,7 @@ app.commandLine.appendSwitch("disable-component-update");
 app.commandLine.appendSwitch("no-pings");
 let main,
   preview,
-  dirty = false,
-  projectPath = null,
-  originalPath = null;
+  dirty = false;
 const renderer = path.resolve(__dirname, "../renderer");
 const prefs = {
   preload: path.join(__dirname, "preload.js"),
@@ -53,10 +48,11 @@ const prefs = {
   webviewTag: false,
 };
 const filters = [
-  {
-    name: "지원하는 파일",
-    extensions: ["png", "jpg", "jpeg", "html", "htm", "pptx", "afreview"],
-  },
+  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","afreview"] },
+  { name:"이미지", extensions:["png","jpg","jpeg"] },
+  { name:"HTML", extensions:["html","htm"] },
+  { name:"Markdown", extensions:["md"] },
+  { name:"저장본", extensions:["afreview"] },
 ];
 function lockContents(wc) {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -101,8 +97,6 @@ function newProject(file, kind, screens) {
   });
 }
 function commitProject(project, file = null) {
-  projectPath = file;
-  originalPath = project.source.originalPath || null;
   dirty = false;
   return { project, restored: !!file };
 }
@@ -213,15 +207,9 @@ function handle(name, fn, previewOnly = false) {
     }
   });
 }
-handle("choose", async (mode) => {
-  const res = await dialog.showOpenDialog(main, {
-    properties: ["openFile"],
-    filters:
-      mode === "project"
-        ? [{ name: "피드백 프로젝트", extensions: ["afreview"] }]
-        : filters,
-  });
-  return res.canceled ? null : res.filePaths[0];
+handle("choose", async () => {
+  const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters});
+  return res.canceled?null:res.filePaths[0];
 });
 handle("open", async (input) => {
   check(
@@ -239,13 +227,19 @@ handle("open", async (input) => {
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
   check(
-    [".png", ".jpg", ".jpeg", ".htm", ".html", ".pptx", ".afreview"].includes(
+    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".afreview"].includes(
       ext,
     ),
-    "지원하지 않는 형식입니다. PNG, JPG, HTML, PPTX 또는 피드백 프로젝트를 열어 주세요.",
+    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown 또는 저장본를 열어 주세요.",
   );
-  const bytes = await readLimited(file);
   if (ext === ".html" || ext === ".htm") return openHTML(file);
+  const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
+  if(ext === ".md"){
+    let text;
+    try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
+    catch { throw new Error("Markdown 파일을 UTF-8로 저장한 뒤 다시 열어 주세요."); }
+    return {markdown:{name,text}};
+  }
   if (ext === ".afreview") {
     let p;
     try {
@@ -255,10 +249,6 @@ handle("open", async (input) => {
     }
     return commitProject(validate(p, decode), file);
   }
-  if (ext === ".pptx")
-    return commitProject(
-      newProject(file, "pptx", await readSlides(bytes, screenFor)),
-    );
   const png = ext === ".png";
   check(
     png
@@ -272,50 +262,11 @@ handle("open", async (input) => {
   return commitProject(newProject(file, "image", [screenFor(bytes, name)]));
 });
 handle("capture", captureHTML, true);
-handle("save", async (p) => {
+handle("save", async (p, images) => {
   validate(p);
-  const str = JSON.stringify(p);
-  check(
-    Buffer.byteLength(str) <= MAX_BYTES,
-    "프로젝트 용량이 200MB를 초과했습니다.",
-  );
-  let file = projectPath;
-  if (!file) {
-    const res = await dialog.showSaveDialog(main, {
-      title: "피드백 프로젝트 저장",
-      defaultPath: path.parse(p.source.name).name + ".afreview",
-      filters: [{ name: "피드백 프로젝트", extensions: ["afreview"] }],
-    });
-    if (res.canceled) return null;
-    file = res.filePath;
-  }
-  if (!file.toLowerCase().endsWith(".afreview")) file += ".afreview";
-  await writeAtomic(file, str, [originalPath, p.source.originalPath]);
-  projectPath = file;
-  return path.basename(file);
-});
-handle("export", async (data, w, h, label) => {
-  size(w, h);
-  const bytes = pngData(data, w, h);
-  decode(bytes, w, h);
-  const res = await dialog.showSaveDialog(main, {
-    title: "주석 PNG 내보내기",
-    defaultPath: path.parse(path.basename(String(label))).name + "-피드백.png",
-    filters: [{ name: "PNG 이미지", extensions: ["png"] }],
-  });
-  if (res.canceled) return null;
-  const file = res.filePath.toLowerCase().endsWith(".png")
-    ? res.filePath
-    : res.filePath + ".png";
-  await writeAtomic(file, bytes, [originalPath, projectPath]);
-  return file;
-});
-handle("copy", (text) => {
-  check(
-    typeof text === "string" && text.length <= 10000000,
-    "복사할 메모가 너무 깁니다.",
-  );
-  return copyMemo(text, clipboard);
+  const res=await dialog.showOpenDialog(main,{title:"파일 저장 위치 선택",properties:["openDirectory","createDirectory"]});
+  if(res.canceled)return null;
+  return writeBundle(res.filePaths[0],p,images,decode);
 });
 ipcMain.on("dirty", (e, v) => {
   if (e.sender === main?.webContents) dirty = !!v;

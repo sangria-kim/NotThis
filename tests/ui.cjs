@@ -56,22 +56,24 @@ async function run() {
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
     page.on("dialog", (d) => d.accept());
-    const saved = path.join(temp, "기획 메모.afreview"),
-      out = path.join(temp, "공유.png");
-    async function destination(f) {
-      await app.evaluate(({ dialog }, file) => {
-        dialog.showSaveDialog = async () => ({
-          canceled: false,
-          filePath: file,
-        });
-      }, f);
+    const buttonNames = await page.locator("header button").allTextContents();
+    assert.deepEqual(buttonNames,["파일 열기","파일 저장"]);
+    let destination=temp;
+    async function open(file) {
+      await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
+      await page.locator("#choose").click();
+      await page.locator("#busy").waitFor({state:"hidden"});
     }
-    async function open(f) {
-      if (!(await page.locator("#home").isVisible()))
-        await page.locator("#homeBtn").click();
-      await page.locator("#path").fill(f);
-      await page.locator("#pathForm button").click();
-      await page.locator("#busy").waitFor({ state: "hidden" });
+    async function save() {
+      await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},destination);
+      const before=new Set(await fs.readdir(destination));
+      await page.locator("#save").click();
+      await page.locator("#busy").waitFor({state:"hidden"});
+      const folder=(await fs.readdir(destination)).find(x=>x.startsWith("memo-")&&!before.has(x));
+      assert.ok(folder, await page.locator("#toastText").textContent());
+      const dir=path.join(destination,folder);
+      const file=path.join(dir,"project.afreview");
+      return {dir,file,project:JSON.parse(await fs.readFile(file,"utf8"))};
     }
     const button = (id) => page.locator("#" + id);
     async function drop(f) {
@@ -97,7 +99,6 @@ async function run() {
       await button("busy").waitFor({ state: "hidden" });
     }
     await drop(input);
-    await button("edit").click();
     const can = button("canvas");
     const at = async (x, y) => {
       const r = await can.boundingBox();
@@ -115,98 +116,48 @@ async function run() {
       await page.mouse.move(q.x, q.y, { steps: 8 });
       await page.mouse.up();
     };
-    await click(0.23, 0.3);
+    await click(.23,.3);
     await page.getByLabel("1번 메모").fill("색상을 조정해 주세요.");
-    await page.locator("[data-tool=stroke]").click();
-    await drag(0.4, 0.55, 0.65, 0.68);
-    await page.getByLabel("2번 메모").fill("카드 사이 간격");
-    await page.getByRole("button", { name: "다시 그리기" }).click();
-    await drag(0.44, 0.58, 0.7, 0.76);
-    await page.locator("[data-tool=select]").click();
-    await drag(0.23, 0.3, 0.3, 0.39);
-    await button("plus").click();
-    await button("fit").click();
-    await page.locator("[data-tool=pin]").click();
-    await click(0.8, 0.2);
-    await page.getByLabel("3번 삭제").click();
-    await button("copy").click();
-    await button("busy").waitFor({ state: "hidden" });
-    assert.equal(
-      await app.evaluate(({ clipboard }) => clipboard.readText()),
-      "[1] 색상을 조정해 주세요.\n[2] 카드 사이 간격",
-    );
-    await destination(saved);
-    await button("save").click();
-    await button("busy").waitFor({ state: "hidden" });
-    let project = JSON.parse(await fs.readFile(saved));
-    const s = project.screens[0];
-    assert.equal(s.annotations.length, 2);
-    assert.ok(Math.abs(s.annotations[0].point.x - 0.3) < 0.01);
-    assert.ok(Math.abs(s.annotations[1].points[0].x - 0.44) < 0.01);
-    await destination(input);
-    await button("export").click();
-    await page
-      .getByText("원본과 다른 위치 또는 이름으로 저장해 주세요.")
-      .waitFor();
-    await destination(out);
-    await button("export").click();
-    await button("busy").waitFor({ state: "hidden" });
-    assert.ok((await button("toastText").textContent()).includes(out));
-    const diff = await app.evaluate(
-      ({ nativeImage }, { source, file, points }) => {
-        const a = nativeImage.createFromPath(source),
-          b = nativeImage.createFromPath(file),
-          { width, height } = a.getSize();
-        const arr = a.toBitmap(),
-          res = b.toBitmap();
-        return points.map((p) => {
-          let changed = 0,
-            white = 0;
-          const x0 = Math.round(p.x * width),
-            y0 = Math.round(p.y * height);
-          for (let y = y0 - 6; y <= y0 + 6; y++)
-            for (let x = x0 - 6; x <= x0 + 6; x++) {
-              const i = (x + y * width) * 4;
-              if (!arr.subarray(i, i + 4).equals(res.subarray(i, i + 4)))
-                changed++;
-              if (res[i] > 248 && res[i + 1] > 248 && res[i + 2] > 248) white++;
-            }
-          return changed > 15 && white > 0;
-        });
-      },
-      {
-        source: input,
-        file: out,
-        points: [s.annotations[0].point, s.annotations[1].points[0]],
-      },
-    );
-    assert.deepEqual(diff, [true, true]);
-    assert.deepEqual(await Promise.all([input, jpg].map(sha)), before);
-    await fs.rename(input, path.join(dir, "moved.png"));
+    await click(.55,.55);
+    await page.getByLabel("2번 메모").fill("삭제 테스트");
+    await drag(.23,.3,.32,.41);
+    const right=await at(.55,.55);
+    await page.mouse.click(right.x,right.y,{button:"right"});
+    assert.equal(await page.getByLabel("2번 메모").count(),0);
+    const {dir:out,file:saved,project}=await save();
+    const pin=project.screens[0].annotations[0];
+    assert.equal(pin.number,1);
+    assert.equal(pin.memo,"색상을 조정해 주세요.");
+    assert.equal(project.screens[0].annotations.length,1);
+    assert.ok(Math.abs(pin.point.x-.32)<.01&&Math.abs(pin.point.y-.41)<.01);
+    assert.match(await fs.readFile(path.join(out,"feedback.md"),"utf8"),/색상을 조정/);
+    const ink=await app.evaluate(({nativeImage},{input,png,point})=>{
+      const a=nativeImage.createFromPath(input),b=nativeImage.createFromPath(png);
+      const {width,height}=a.getSize(),original=a.toBitmap(),annotated=b.toBitmap();
+      const x=Math.round(point.x*width),y=Math.round(point.y*height);let changed=0;
+      for(let j=y-5;j<=y+5;j++)for(let i=x-5;i<=x+5;i++){
+        const k=(j*width+i)*4;
+        if(!original.subarray(k,k+4).equals(annotated.subarray(k,k+4)))changed++;
+      }
+      return changed;
+    },{input,png:path.join(out,"screen-001.png"),point:pin.point});
+    assert.ok(ink>15);
+    assert.deepEqual(await Promise.all([input,jpg].map(sha)),before);
     await open(saved);
-    assert.equal(
-      await page.getByLabel("2번 메모").inputValue(),
-      "카드 사이 간격",
-    );
-    await page.getByLabel("1번 메모").fill("재편집");
-    await button("save").click();
-    await button("busy").waitFor({ state: "hidden" });
-    project = JSON.parse(await fs.readFile(saved));
-    assert.equal(project.screens[0].annotations[0].memo, "재편집");
-    const broken = path.join(dir, "broken.png");
-    await fs.writeFile(broken, "bad");
-    await open(broken);
-    assert.match(await button("toastText").textContent(), /이미지 형식/);
-    await open(path.join(dir, "sample.css"));
-    assert.match(await button("toastText").textContent(), /지원하지 않는/);
-    await button("resume").click();
-    assert.equal(await page.getByLabel("1번 메모").inputValue(), "재편집");
+    assert.equal(await page.getByLabel("1번 메모").inputValue(),"색상을 조정해 주세요.");
+    await click(.8,.2);
+    await page.getByLabel("3번 메모").fill("번호 유지");
+    await open(path.join(dir,"sample.pptx"));
+    assert.match(await button("toastText").textContent(),/지원하지 않는/);
     await open(jpg);
-    await button("edit").waitFor();
-    console.log(
-      "PASS 이미지 드롭·경로, 핀/획 수정·삭제, 원본 보호, PNG 번호 픽셀, 메모 복사, 저장 후 원본 이동·재편집, 오류 복구",
-    );
-    await fs.copyFile(path.join(dir, "moved.png"), input);
+    assert.equal(await button("fileName").textContent(),"sample.jpg");
+    await open(path.join(dir,"sample.md"));
+    assert.equal(await button("kind").textContent(),"Markdown");
+    await click(.5,.4);
+    await page.getByLabel("1번 메모").fill("마크다운 메모");
+    const md=await save();
+    assert.equal(md.project.source.kind,"markdown");
+    console.log("PASS 버튼 2개, 메모 추가·이동·삭제, 저장 PNG·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
     async function htmlCapture(scroll) {
       const newWindow = app.waitForEvent("window", (p) => p !== page);
       await open(html);
@@ -233,13 +184,11 @@ async function run() {
       assert.equal(info.remote, 0);
       if (font) assert.ok(info.font);
       await popup.locator("#capture").click();
-      await button("edit").waitFor();
-      await button("edit").click();
-      const file = path.join(temp, "scroll-" + scroll + ".afreview");
-      await destination(file);
-      await button("save").click();
-      await button("busy").waitFor({ state: "hidden" });
-      return JSON.parse(await fs.readFile(file)).screens[0];
+      await page.getByText("HTML 캡처",{exact:true}).waitFor();
+      await button("busy").waitFor({state:"hidden"});
+      await click(.4,.4);
+      await page.getByLabel("1번 메모").fill("HTML 메모");
+      return (await save()).project.screens[0];
     }
     const top = await htmlCapture(0),
       bottom = await htmlCapture(1300);
@@ -250,38 +199,22 @@ async function run() {
     console.log(
       "PASS HTML 로컬 CSS·이미지·글꼴, 스크립트 및 외부 요청 차단, 스크롤 전후 캡처, 원본 해시",
     );
-    if (process.platform !== "win32") {
-      await open(path.join(dir, "sample.pptx"));
-      assert.match(await button("toastText").textContent(), /PowerPoint/);
-    }
-    const multi = structuredClone(project);
-    multi.source = { kind: "pptx", name: "가상 슬라이드.pptx" };
-    multi.screens[0].slide = 1;
-    multi.screens[0].label = "슬라이드 1";
-    multi.screens.push({
-      ...structuredClone(multi.screens[0]),
-      id: "slide-2",
-      slide: 2,
-      label: "슬라이드 2",
-      annotations: [],
-    });
-    const file = path.join(temp, "slides.afreview");
-    await fs.writeFile(file, JSON.stringify(multi));
-    await open(file);
-    await button("screenSelect").selectOption("slide-2");
-    await page.locator("[data-tool=pin]").click();
-    await click(0.5, 0.5);
-    await page.getByLabel("1번 메모").fill("두 번째 슬라이드");
-    await button("save").click();
-    await button("busy").waitFor({ state: "hidden" });
-    const result = JSON.parse(await fs.readFile(file));
-    assert.equal(result.screens[0].annotations.length, 2);
-    assert.equal(result.screens[1].annotations[0].memo, "두 번째 슬라이드");
-    assert.equal(result.activeId, "slide-2");
-    assert.deepEqual(pageErrors, []);
-    console.log(
-      "PASS 다중 슬라이드 프로젝트 선택·주석·저장 (가상 스냅샷), 렌더러 오류 없음",
-    );
+    const multi=structuredClone(project);
+    multi.source={kind:"pptx",name:"가상 슬라이드.pptx"};
+    const first=multi.screens[0];
+    first.slide=1;
+    multi.screens.push({...structuredClone(first),id:"slide-2",slide:2,label:"슬라이드 2",annotations:[],nextNumber:1});
+    const legacy=path.join(temp,"slides.afreview");
+    await fs.writeFile(legacy,JSON.stringify(multi));
+    await open(legacy);await button("screenSelect").selectOption("slide-2");
+    await button("busy").waitFor({state:"hidden"});await click(.5,.5);
+    await page.getByLabel("1번 메모").fill("두 번째 화면");
+    const result=(await save()).project;
+    assert.equal(result.screens[0].annotations.length,1);
+    assert.equal(result.screens[1].annotations[0].memo,"두 번째 화면");
+    assert.equal(result.activeId,"slide-2");
+    assert.deepEqual(pageErrors,[]);
+    console.log("PASS 기존 다중 화면 저장본 유지");
   } finally {
     await app.close();
     await new Promise((r) => server.close(r));

@@ -143,3 +143,37 @@ test("JPG 디코딩 전 크기와 손상 검증", async () => {
   ]);
   assert.throws(() => jpegSize(huge));
 });
+
+test("Markdown은 한글 제목·목록·인용·코드와 HTML 리터럴을 구분한다", () => {
+  const {blocks}=require("../renderer/markdown");
+  const result=blocks("# 제목\r\n- 항목\r\n> 인용\r\n```html\r\n<h1>텍스트</h1>\r\n```");
+  assert.deepEqual(result.map(x=>x.kind),["heading","list","quote","code"]);
+  assert.equal(result[3].text,"<h1>텍스트</h1>");
+});
+
+test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들고 실패 시 새 폴더를 남기지 않는다", async()=>{
+  const {writeBundle}=require("../desktop/save-bundle");
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"af-bundle-"));
+  try {
+    const p=await project(), s=p.screens[0];
+    p.source.originalPath=path.join(dir,"원본.png");
+    await fs.writeFile(p.source.originalPath,"원본");
+    s.nextNumber=3;
+    const png=s.png;
+    const out=await writeBundle(dir,p,[{screenId:s.id,png}]);
+    const saved=JSON.parse(await fs.readFile(path.join(out,"project.afreview"),"utf8"));
+    assert.equal(saved.source.originalPath,undefined);
+    assert.equal(saved.screens[0].nextNumber,3);
+    assert.equal(await fs.readFile(p.source.originalPath,"utf8"),"원본");
+    assert.deepEqual(await fs.readdir(out),["feedback.md","project.afreview","screen-001.png"]);
+    assert.match(await fs.readFile(path.join(out,"feedback.md"),"utf8"),/#1.*왼쪽/);
+    await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}]));
+    assert.equal((await fs.readdir(dir)).length,2);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test("다음 메모 번호는 저장 후에도 감소하지 않아야 한다", async()=>{
+ const p=await project();
+ p.screens[0].nextNumber=7;assert.equal(validate(p).screens[0].nextNumber,7);
+ p.screens[0].nextNumber=2;assert.throws(()=>validate(p),/다음 메모 번호/);
+});
