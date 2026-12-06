@@ -541,3 +541,13 @@ aside {
 .save-destination span { flex: 1; overflow-wrap: anywhere; }
 .save-actions { justify-content: flex-end; }
 #saveError { color: #9d251e; }
+
+.note-target {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+}

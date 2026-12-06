@@ -66,6 +66,7 @@ test("버전, 크기, 빈 화면, 잘못된 번호·좌표·중복 ID·손상된
     (p) => (p.screens[0].annotations[0].point.x = NaN),
     (p) => (p.screens[0].annotations[0].point.y = 1.01),
     (p) => (p.screens[0].annotations[0].memo = null),
+    (p) => (p.screens[0].annotations[0].target = "a".repeat(301)),
   ];
   for (const edit of edits) {
     const p = await project();
@@ -157,6 +158,7 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
   try {
     const p=await project(), s=p.screens[0];
     p.source.originalPath=path.join(dir,"원본.png");
+    s.annotations[0].target="왼쪽 카드 썸네일";
     await fs.writeFile(p.source.originalPath,"원본");
     s.nextNumber=3;
     const png=s.png;
@@ -165,8 +167,16 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
     assert.equal(saved.source.originalPath,undefined);
     assert.equal(saved.screens[0].nextNumber,3);
     assert.equal(await fs.readFile(p.source.originalPath,"utf8"),"원본");
-    assert.deepEqual(await fs.readdir(out),["feedback.md","project.afreview","screen-001.png"]);
-    assert.match(await fs.readFile(path.join(out,"feedback.md"),"utf8"),/#1.*왼쪽/);
+    assert.deepEqual(await fs.readdir(out),["feedback.md","original-001.png","project.afreview","screen-001.png"]);
+    assert.deepEqual(await fs.readFile(path.join(out,"original-001.png")),Buffer.from(s.png.split(",")[1],"base64"));
+    const handoff=await fs.readFile(path.join(out,"feedback.md"),"utf8");
+    assert.match(handoff,/original-001\.png/);
+    assert.match(handoff,/screen-001\.png/);
+    assert.match(handoff,/수정 대상: 왼쪽 카드 썸네일/);
+    assert.match(handoff,/위치: 점 \(x=64, y=360\)/);
+    assert.match(handoff,/변경 요청: 왼쪽/);
+    assert.match(handoff,/번호 표시 이미지와 위치 참고/);
+    assert.equal(saved.screens[0].annotations[0].target,s.annotations[0].target);
     await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}]));
     assert.equal((await fs.readdir(dir)).length,2);
   }finally{await fs.rm(dir,{recursive:true,force:true});}

@@ -122,6 +122,9 @@ function validate(project, decode) {
         typeof a.memo === "string" && a.memo.length <= 20000,
         "메모는 20,000자 이내로 입력해 주세요.",
       );
+      check(a.target === undefined || (typeof a.target === "string" && a.target.length <= 300),
+        "수정 대상은 300자 이내로 입력해 주세요.");
+
       check(
         a.type === "pin"
           ? point(a.point)

@@ -19,6 +19,23 @@ async function ensureAvailable(out) {
   catch(e) { if(e.code!=="ENOENT")throw e; }
   check(!entry, "같은 이름으로 저장된 항목이 있습니다. 다른 이름을 입력해 주세요.");
 }
+function location(annotation, width, height) {
+  const clamp=(v,max)=>Math.min(max-1,Math.max(0,v));
+  if(annotation.type==="pin"){
+    const {x,y}=annotation.point;
+    return '점 (x='+clamp(Math.round(x*width),width)+', y='+clamp(Math.round(y*height),height)+')';
+  }
+  const points=annotation.points;
+  const xs=points.map(p=>p.x*width),ys=points.map(p=>p.y*height);
+  const x1=clamp(Math.floor(Math.min(...xs)),width),y1=clamp(Math.floor(Math.min(...ys)),height);
+  const x2=Math.max(x1,clamp(Math.ceil(Math.max(...xs))-1,width));
+  const y2=Math.max(y1,clamp(Math.ceil(Math.max(...ys))-1,height));
+  const kind=annotation.type==="region"?"영역":"자유선 범위";
+  return kind+' (x='+x1+'~'+x2+', y='+y1+'~'+y2+')';
+}
+function memoText(text){
+  return text.split(/\r\n?|\n/).map(escape).join("\n    ");
+}
 async function writeBundle(parent,project,images,decode,name) {
   check(localPath(parent),"로컬 저장 위치를 선택해 주세요.");
   validate(project);
@@ -39,16 +56,32 @@ async function writeBundle(parent,project,images,decode,name) {
   await fs.mkdir(temp);
   try{
     await fs.writeFile(path.join(temp,"project.afreview"),json,{flag:"wx"});
-    const md=["# 메모","", "원본: "+escape(path.basename(project.source.name)), ""];
+    const md=[
+      "# AI 수정 요청", "",
+      "원본 작업: "+escape(path.basename(project.source.name)), "",
+      "표시 없는 원본 화면을 수정하세요. 번호 표시 이미지는 대상 확인용이며, 번호나 윤곽선을 결과물에 옮기지 마세요.",
+      "각 화면의 메모를 해당 번호와 위치에 맞춰 적용하고, 요청하지 않은 부분은 유지하세요.",
+      "좌표 단위는 픽셀이며, (0, 0)은 각 이미지의 왼쪽 위입니다.",
+      "",
+    ];
     for(const [i,s] of marked.entries()){
       const png=pngData(map.get(s.id),s.width,s.height);
-      bytes+=png.length;
+      const original=pngData(s.png,s.width,s.height);
+      bytes+=png.length+original.length;
       check(bytes<=MAX_BYTES,"저장본 용량이 200MB를 초과했습니다.");
-      if(decode)decode(png,s.width,s.height);
-      const f="screen-"+String(i+1).padStart(3,"0")+".png";
+      if(decode){decode(png,s.width,s.height);decode(original,s.width,s.height);}
+      const suffix=String(i+1).padStart(3,"0")+".png";
+      const f="screen-"+suffix,originalFile="original-"+suffix;
+      await fs.writeFile(path.join(temp,originalFile),original,{flag:"wx"});
       await fs.writeFile(path.join(temp,f),png,{flag:"wx"});
-      md.push("## "+escape(s.label),"","[번호 표시 이미지]("+f+")","");
-      for(const a of s.annotations)md.push("- **#"+a.number+"** · "+escape(a.memo||"(메모 없음)"));
+      md.push("## "+escape(s.label),"","- [표시 없는 원본 화면]("+originalFile+")",
+        "- [번호 표시 이미지]("+f+")","- 해상도: "+s.width+" × "+s.height+" px","");
+      for(const a of s.annotations){
+        md.push("- **#"+a.number+"**",
+          "  - 수정 대상: "+(a.target?.trim()?escape(a.target.trim()):"(번호 표시 이미지와 위치 참고)"),
+          "  - 위치: "+location(a,s.width,s.height),
+          "  - 변경 요청: "+(a.memo.trim()?memoText(a.memo):"(미입력)"));
+      }
       md.push("");
     }
     await fs.writeFile(path.join(temp,"feedback.md"),md.join("\n"),{flag:"wx"});
