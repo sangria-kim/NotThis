@@ -28,6 +28,7 @@ Function .onInit
   IfFileExists "$ExistingDir\MarkupNote.exe" 0 legacy
   IfFileExists "$ExistingDir\Uninstall.exe" 0 legacy
   GetFullPathName $ExistingDir "$ExistingDir"
+  StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
   Return
 legacy:
@@ -37,6 +38,7 @@ legacy:
   IfFileExists "${DEFAULT_DIR}\MarkupNote.exe" 0 done
   IfFileExists "${DEFAULT_DIR}\Uninstall.exe" 0 done
   GetFullPathName $ExistingDir "${DEFAULT_DIR}"
+  StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
 done:
 FunctionEnd
