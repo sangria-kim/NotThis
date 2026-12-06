@@ -188,3 +188,19 @@ test("Windows 설치 경로의 예제·피드백 폴더 및 개발 환경 기본
   const dev=workspacePaths("win32",String.raw`C:\src`,dir+"\\resources",dir+"\\electron.exe",home);
   assert.equal(dev.feedback,home+"\\MarkupNote\\feedback");
 });
+
+test("저장 이름은 새 하위 폴더만 만들고 기존 폴더와 잘못된 이름은 거부한다", async()=>{
+  const {writeBundle}=require("../desktop/save-bundle");
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"af-name-save-"));
+  try {
+    const p=await project(), s=p.screens[0], imgs=[{screenId:s.id,png:s.png}];
+    const out=await writeBundle(dir,p,imgs,null,"dd");
+    assert.equal(out,path.join(dir,"dd"));
+    const saved=await fs.readFile(path.join(out,"project.afreview"),"utf8");
+    await assert.rejects(writeBundle(dir,p,imgs,null,"dd"),/같은 이름/);
+    for(const invalid of ["../escape","C:\\other","NUL.txt","끝."])
+      await assert.rejects(writeBundle(dir,p,imgs,null,invalid),/이 이름/);
+    assert.deepEqual(await fs.readdir(dir),["dd"]);
+    assert.equal(await fs.readFile(path.join(out,"project.afreview"),"utf8"),saved);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});

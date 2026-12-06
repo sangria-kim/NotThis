@@ -70,14 +70,22 @@ async function run() {
       await page.locator("#choose").click();
       await page.locator("#busy").waitFor({state:"hidden"});
     }
-    async function save() {
+    let saveCount=0;
+    async function save(name="시험 "+(++saveCount), testInvalid=false) {
       await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},destination);
-      const before=new Set(await fs.readdir(destination));
       await page.locator("#save").click();
-      await page.locator("#busy").waitFor({state:"hidden"});
-      const folder=(await fs.readdir(destination)).find(x=>x.startsWith("memo-")&&!before.has(x));
-      assert.ok(folder, await page.locator("#toastText").textContent());
-      const dir=path.join(destination,folder);
+      await page.locator("#saveDialog").waitFor({state:"visible"});
+      await page.locator("#saveWhere").click();
+      await page.locator("#saveName").fill(testInvalid?"../bad":name);
+      await page.locator("#saveName").press("Enter");
+      if(testInvalid){
+        await page.locator("#saveError").waitFor({state:"visible"});
+        assert.match(await page.locator("#saveError").textContent(),/이 이름/);
+        await page.locator("#saveName").fill(name);
+        await page.locator("#saveName").press("Enter");
+      }
+      await page.locator("#saveDialog").waitFor({state:"hidden"});
+      const dir=path.join(destination,name);
       const file=path.join(dir,"project.afreview");
       return {dir,file,project:JSON.parse(await fs.readFile(file,"utf8"))};
     }
@@ -130,7 +138,7 @@ async function run() {
     const right=await at(.55,.55);
     await page.mouse.click(right.x,right.y,{button:"right"});
     assert.equal(await page.getByLabel("2번 메모").count(),0);
-    const {dir:out,file:saved,project}=await save();
+    const {dir:out,file:saved,project}=await save("dd",true);
     const pin=project.screens[0].annotations[0];
     assert.equal(pin.number,1);
     assert.equal(pin.memo,"색상을 조정해 주세요.");

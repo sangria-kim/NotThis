@@ -302,15 +302,55 @@
   canvas.onkeydown = (e) => {
     if(mode==="edit"&&selected&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();remove(selected);}
   };
-  $("save").onclick = () => action("파일 저장 중…", async () => {
-    const output=[];
-    for(const s of project.screens.filter(s=>s.annotations.length)){
-      const source=new Image();source.src=s.png;await source.decode();
-      const out=document.createElement("canvas");out.width=s.width;out.height=s.height;
-      draw.paint(out,source,s.annotations);
-      output.push({screenId:s.id,png:out.toDataURL("image/png")});
-    }
-    const file=await value(af.save(project,output));
-    if(file){dirty(false);notify("저장 완료 · "+file,true);}
+  const saveDialog=$("saveDialog");
+  const saveFields=[$("saveName"),$("saveWhere"),$("saveCancel"),$("saveConfirm")];
+  let dialogBusy=false;
+  function dialogLock(locked) {
+    dialogBusy=locked;
+    saveFields.forEach((field)=>field.disabled=locked);
+  }
+  function saveError(error) {
+    $("saveError").textContent=error?.message||"저장하지 못했습니다.";
+    $("saveError").hidden=false;
+  }
+  $("save").onclick = () => action("저장 위치 확인 중…", async () => {
+    if (!project || saveDialog.open) return;
+    const parent = await value(af.saveDefaults());
+    $("saveParent").textContent=parent;
+    const stem=project.source.name.replace(/\.[^.]+$/,"").slice(0,60).trim();
+    $("saveName").value=(stem||"작업")+" 피드백";
+    $("saveError").hidden=true;
+    saveDialog.showModal();
+    $("saveName").select();
   });
+  $("saveCancel").onclick=()=>saveDialog.close();
+  saveDialog.addEventListener("cancel",e=>{if(dialogBusy)e.preventDefault();});
+  $("saveWhere").onclick=async ()=>{
+    if(dialogBusy)return;
+    dialogLock(true);
+    try {
+      const folder=await value(af.chooseSaveFolder());
+      if(folder)$("saveParent").textContent=folder;
+    } catch(e){saveError(e);}
+    finally {dialogLock(false);}
+  };
+  $("saveForm").onsubmit=async (e)=>{
+    e.preventDefault();
+    if(dialogBusy)return;
+    const name=$("saveName").value;
+    dialogLock(true);
+    $("saveError").hidden=true;
+    try {
+      const output=[];
+      for(const s of project.screens.filter(s=>s.annotations.length)){
+        const source=new Image();source.src=s.png;await source.decode();
+        const out=document.createElement("canvas");out.width=s.width;out.height=s.height;
+        draw.paint(out,source,s.annotations);
+        output.push({screenId:s.id,png:out.toDataURL("image/png")});
+      }
+      const file=await value(af.save(project,output,name));
+      dirty(false);saveDialog.close();notify("저장 완료 · "+file,true);
+    }catch(e){saveError(e);}
+    finally {dialogLock(false);if(saveDialog.open)$("saveName").focus();}
+  };
 })();

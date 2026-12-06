@@ -270,11 +270,30 @@ handle("open", async (input) => {
   return commitProject(newProject(file, "image", [screenFor(bytes, name)]));
 });
 handle("capture", captureHTML, true);
-handle("save", async (p, images) => {
-  validate(p);
-  const res=await dialog.showOpenDialog(main,{title:"파일 저장 위치 선택",properties:["openDirectory","createDirectory"],defaultPath:await defaultFolder("feedback")});
+let saveParent=null, writing=false;
+handle("saveDefaults", async () => {
+  check(!writing,"저장이 끝날 때까지 기다려 주세요.");
+  saveParent=await defaultFolder("feedback");
+  return saveParent;
+});
+handle("chooseSaveFolder", async () => {
+  check(localPath(saveParent),"저장 화면을 먼저 열어 주세요.");
+  const res=await dialog.showOpenDialog(main,{title:"저장할 상위 폴더 선택",properties:["openDirectory","createDirectory"],defaultPath:saveParent});
   if(res.canceled)return null;
-  return writeBundle(res.filePaths[0],p,images,decode);
+  const folder=res.filePaths[0];
+  check(localPath(folder),"로컬 저장 위치를 선택해 주세요.");
+  saveParent=folder;
+  return saveParent;
+});
+handle("save", async (p, images, name) => {
+  check(localPath(saveParent)&&!writing,"저장 화면을 먼저 열어 주세요.");
+  const parent=saveParent;
+  writing=true;
+  try {
+    const out=await writeBundle(parent,p,images,decode,name);
+    saveParent=null;
+    return out;
+  }finally{writing=false;}
 });
 ipcMain.on("dirty", (e, v) => {
   if (e.sender === main?.webContents) dirty = !!v;

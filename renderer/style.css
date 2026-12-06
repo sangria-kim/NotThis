@@ -528,3 +528,16 @@ aside {
   border-radius: 8px;
   font: inherit;
 }
+
+#saveDialog {
+  width: min(490px, 85vw); border: 1px solid var(--line); border-radius: 12px;
+  padding: 22px; color: inherit;
+}
+#saveDialog::backdrop { background: rgba(20,30,27,.45); }
+#saveForm { display: grid; gap: 10px; }
+#saveTitle, #saveError, .save-destination { margin: 0; }
+#saveName { padding: 8px; font: inherit; }
+.save-destination, .save-actions { display: flex; gap: 10px; align-items: center; }
+.save-destination span { flex: 1; overflow-wrap: anywhere; }
+.save-actions { justify-content: flex-end; }
+#saveError { color: #9d251e; }
