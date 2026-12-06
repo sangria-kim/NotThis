@@ -151,7 +151,9 @@ async function run() {
     assert.match(await button("toastText").textContent(),/지원하지 않는/);
     await open(jpg);
     assert.equal(await button("fileName").textContent(),"sample.jpg");
-    await open(path.join(dir,"sample.md"));
+    await page.getByLabel("파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
+    await page.getByLabel("파일 경로",{exact:true}).press("Enter");
+    await button("busy").waitFor({state:"hidden"});
     assert.equal(await button("kind").textContent(),"Markdown");
     await click(.5,.4);
     await page.getByLabel("1번 메모").fill("마크다운 메모");

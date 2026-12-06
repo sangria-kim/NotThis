@@ -76,6 +76,16 @@ loop:
   StrCmp $1 "." next
   StrCmp $1 ".." next
   StrCmp $1 "" done
+  StrCmp $1 "samples" preservedDirectory
+  StrCmp $1 "feedback" preservedDirectory
+  Goto occupied
+preservedDirectory:
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\$1") i .r2'
+  IntCmp $2 -1 occupied 0 0
+  ; Preserve only ordinary workspace directories, never a file or junction.
+  IntOp $3 $2 & 0x410
+  IntCmp $3 0x10 next 0 0
+occupied:
   FindClose $0
   Push "다른 파일이 있는 폴더입니다. 비어 있는 폴더나 새 폴더를 선택하세요."
   Return
@@ -134,6 +144,21 @@ Section
 !else
   File /r "${PAYLOAD}/*"
 !endif
+  IfErrors installFailed
+  ; Sample names are never overwritten, and neither workspace folder is in the uninstall manifest.
+  SetOutPath "$INSTDIR\samples"
+  IfErrors installFailed
+  SetOverwrite off
+!ifdef NSIS_WIN32_MAKENSIS
+  File /r "${SAMPLES}\*"
+!else
+  File /r "${SAMPLES}/*"
+!endif
+  SetOverwrite on
+  IfErrors installFailed
+  CreateDirectory "$INSTDIR\feedback"
+  IfErrors installFailed
+  SetOutPath "$INSTDIR"
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed

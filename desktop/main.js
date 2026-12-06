@@ -25,6 +25,7 @@ const {
 } = require("./model");
 const { serve } = require("./local-html");
 const { writeBundle } = require("./save-bundle");
+const { workspacePaths } = require("./workspace-paths");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -207,8 +208,15 @@ function handle(name, fn, previewOnly = false) {
     }
   });
 }
+async function defaultFolder(which) {
+  const docs = app.getPath("documents");
+  const folders = workspacePaths(process.platform, app.getAppPath(), process.resourcesPath, process.execPath, docs);
+  const loc = folders[which];
+  const stat = await fs.stat(loc).catch(() => null);
+  return stat?.isDirectory() ? loc : docs;
+}
 handle("choose", async () => {
-  const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters});
+  const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters,defaultPath:await defaultFolder("samples")});
   return res.canceled?null:res.filePaths[0];
 });
 handle("open", async (input) => {
@@ -264,7 +272,7 @@ handle("open", async (input) => {
 handle("capture", captureHTML, true);
 handle("save", async (p, images) => {
   validate(p);
-  const res=await dialog.showOpenDialog(main,{title:"파일 저장 위치 선택",properties:["openDirectory","createDirectory"]});
+  const res=await dialog.showOpenDialog(main,{title:"파일 저장 위치 선택",properties:["openDirectory","createDirectory"],defaultPath:await defaultFolder("feedback")});
   if(res.canceled)return null;
   return writeBundle(res.filePaths[0],p,images,decode);
 });

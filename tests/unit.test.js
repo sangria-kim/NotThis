@@ -177,3 +177,14 @@ test("다음 메모 번호는 저장 후에도 감소하지 않아야 한다", a
  p.screens[0].nextNumber=7;assert.equal(validate(p).screens[0].nextNumber,7);
  p.screens[0].nextNumber=2;assert.throws(()=>validate(p),/다음 메모 번호/);
 });
+
+
+test("Windows 설치 경로의 예제·피드백 폴더 및 개발 환경 기본 위치", () => {
+  const { workspacePaths }=require("../desktop/workspace-paths");
+  const home=String.raw`C:\Users\user\Documents`;
+  const dir=String.raw`D:\팀 앱\MarkupNote`;
+  const install=workspacePaths("win32",dir+"\\resources\\app",dir+"\\resources",dir+"\\MarkupNote.exe",home);
+  assert.deepEqual(install,{samples:dir+"\\samples",feedback:dir+"\\feedback"});
+  const dev=workspacePaths("win32",String.raw`C:\src`,dir+"\\resources",dir+"\\electron.exe",home);
+  assert.equal(dev.feedback,home+"\\MarkupNote\\feedback");
+});
