@@ -1,12 +1,12 @@
 # 마크업 노트
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.5/MarkupNote-1.0.1-rc.5-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.6/MarkupNote-1.0.1-rc.6-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.5 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.6 시험판 · 설치 파일(.exe)**
 
 버튼을 눌러 받은 파일을 실행한 뒤 **설치 위치**에서 폴더를 고르세요. 압축을 풀거나 Git 명령을 실행할 필요가 없습니다. 비공개 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
 
-이 시험판은 HTML·PNG/JPG·Markdown을 지원합니다. 화면 클릭으로 메모 추가, 번호 드래그로 이동, 번호 우클릭으로 삭제합니다. 이 파일은 서명되지 않았으며, 기존 마크업 노트가 있으면 같은 위치에 업데이트됩니다. 다른 폴더로 옮기려면 기존 앱을 먼저 제거하세요. 회사 실행 정책을 따르세요.
+이 시험판은 HTML·PNG/JPG·Markdown을 지원합니다. 화면 클릭으로 점 메모, 빈 곳 드래그로 영역 메모를 추가합니다. 번호를 끌면 이동하고 우클릭하면 삭제합니다. 이 파일은 서명되지 않았으며, 기존 마크업 노트가 있으면 같은 위치에 업데이트됩니다. 다른 폴더로 옮기려면 기존 앱을 먼저 제거하세요. 회사 실행 정책을 따르세요.
 
 설치 폴더의 **samples**에는 예제가 들어 있고, **feedback**은 파일 저장의 기본 위치입니다. 탐색기에서 복사한 전체 파일 경로를 앱 상단에 붙여넣고 Enter로 열 수 있습니다. 기존 피드백 파일은 업데이트·제거 시 보존합니다.
 
