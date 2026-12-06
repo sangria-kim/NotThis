@@ -107,7 +107,7 @@ function validate(project, decode) {
       && s.annotations.every((a) => a && a.number < s.nextNumber)), "다음 메모 번호가 올바르지 않습니다.");
     for (const a of s.annotations) {
       check(
-        a && ["pin", "stroke"].includes(a.type),
+        a && ["pin", "stroke", "region"].includes(a.type),
         "주석 종류가 올바르지 않습니다.",
       );
       addId(a.id);
@@ -128,7 +128,9 @@ function validate(project, decode) {
           : Array.isArray(a.points) &&
               a.points.length >= 2 &&
               a.points.length <= 10000 &&
-              a.points.every(point),
+              a.points.every(point) &&
+              (a.type !== "region" ||
+                (a.points.length===2 && a.points[0].x<a.points[1].x && a.points[0].y<a.points[1].y)),
         "주석 좌표가 올바르지 않습니다.",
       );
     }

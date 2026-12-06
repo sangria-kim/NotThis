@@ -71,8 +71,14 @@
       (viewport.clientHeight - 36) / s.height,
     );
     const ratio = Math.max(0.001, fit) * zoom;
-    canvas.style.width = Math.max(1, s.width * ratio) + "px";
-    canvas.style.height = Math.max(1, s.height * ratio) + "px";
+    const width=Math.max(1,s.width*ratio),height=Math.max(1,s.height*ratio);
+    canvas.style.width=width+"px";
+    canvas.style.height=height+"px";
+    const pixelRatio=Math.min(window.devicePixelRatio||1,3,8192/Math.max(width,height),Math.sqrt(24_000_000/(width*height)));
+    const pixelsWide=Math.max(1,Math.round(width*pixelRatio)),pixelsHigh=Math.max(1,Math.round(height*pixelRatio));
+    if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
+    if(canvas.height!==pixelsHigh)canvas.height=pixelsHigh;
+    paint();
   }
   new ResizeObserver(layout).observe(viewport);
   $("zoom").oninput = (e) => { zoom = Number(e.target.value); layout(); };
@@ -84,7 +90,9 @@
       list = gesture.replace
         ? list.map((a) => (a.id === gesture.draft.id ? gesture.draft : a))
         : [...list, gesture.draft];
-    draw.paint(canvas, image, list, mode === "edit" ? selected : null);
+    const {width,height}=canvas.getBoundingClientRect();
+    if(width&&height)draw.paint(canvas,image,list,mode==="edit"?selected:null,{width,height,preview:gesture?.region});
+
   }
   async function showScreen() {
     const s = screen(),
@@ -94,8 +102,6 @@
     await nextImage.decode();
     if (key !== loadKey) return;
     image = nextImage;
-    canvas.width = s.width;
-    canvas.height = s.height;
     selected = null;
     gesture = null;
     zoom = 1;
@@ -250,17 +256,25 @@
     };
   }
   let sequenceByScreen = new WeakMap();
-  function make(s, point) {
+  function make(s, point, region) {
     const next = sequenceByScreen.get(s) ?? (s.nextNumber || s.annotations.reduce((m,a) => Math.max(m,a.number),0)+1);
     s.nextNumber = next + 1;
     sequenceByScreen.set(s, next + 1);
-    return { id: crypto.randomUUID(), type: "pin", memo: "", number: next, point };
+    const common={id:crypto.randomUUID(),memo:"",number:next};
+    return region?{...common,type:"region",points:region}:{...common,type:"pin",point};
   }
   function badgeAt(e) {
     const s = screen();
-    return s && draw.hitBadge(s.annotations, pos(e), s.width, s.height);
+    const {width,height}=canvas.getBoundingClientRect();
+    return s && width && height && draw.hitBadge(s.annotations,pos(e),width,height,{display:true});
   }
   const moved = (e,g) => Math.hypot(e.clientX-g.clientX,e.clientY-g.clientY)>=4;
+  function regionBetween(start,end) {
+    const {width,height}=canvas.getBoundingClientRect();
+    if(Math.abs(end.x-start.x)*width<4||Math.abs(end.y-start.y)*height<4)return null;
+    return [{x:Math.min(start.x,end.x),y:Math.min(start.y,end.y)},
+      {x:Math.max(start.x,end.x),y:Math.max(start.y,end.y)}];
+  }
   canvas.onpointerdown = (e) => {
     if (mode !== "edit" || waiting || !image || e.button !== 0 || gesture) return;
     const hit = badgeAt(e);
@@ -270,9 +284,10 @@
   };
   canvas.onpointermove = (e) => {
     canvas.style.cursor = (gesture?.original || badgeAt(e)) ? "move" : "crosshair";
-    if (!gesture?.original || gesture.pointer !== e.pointerId) return;
+    if (!gesture || gesture.pointer !== e.pointerId) return;
     const p=pos(e),g=gesture;
-    g.draft=moved(e,g)?draw.translate(g.original,p.x-g.start.x,p.y-g.start.y):g.original;
+    if(g.original)g.draft=moved(e,g)?draw.translate(g.original,p.x-g.start.x,p.y-g.start.y):g.original;
+    else g.region=regionBetween(g.start,p);
     paint();
   };
   canvas.onpointerup = (e) => {
@@ -287,9 +302,10 @@
       }
       paint();return;
     }
-    if(moved(e,g))return;
-    if(s.annotations.length>=10000){notify("한 화면에 메모를 10,000개까지 추가할 수 있습니다.");return;}
-    const a=make(s,p);s.annotations.push(a);selected=a.id;dirty(true);renderNotes();paint();focusMemo(a.id);
+    const region=regionBetween(g.start,p);
+    if(!region&&moved(e,g)){paint();return;}
+    if(s.annotations.length>=10000){notify("한 화면에 메모를 10,000개까지 추가할 수 있습니다.");paint();return;}
+    const a=make(s,p,region);s.annotations.push(a);selected=a.id;dirty(true);renderNotes();paint();focusMemo(a.id);
   };
   canvas.onpointercancel = canvas.onlostpointercapture = () => {
     if(!gesture)return;
