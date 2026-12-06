@@ -129,7 +129,11 @@ Section
   ClearErrors
   SetOutPath "$INSTDIR"
   IfErrors installFailed
+!ifdef NSIS_WIN32_MAKENSIS
+  File /r "${PAYLOAD}\*"
+!else
   File /r "${PAYLOAD}/*"
+!endif
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed
