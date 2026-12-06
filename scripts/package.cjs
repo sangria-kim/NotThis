@@ -67,6 +67,7 @@ try {
     "makensis",
     [
       "-V2",
+      "-INPUTCHARSET", "UTF8",
       "-DOUTPUT_EXE=" + installer,
       "-DAPP_VERSION=" + version,
       "-DPAYLOAD=" + payload,
