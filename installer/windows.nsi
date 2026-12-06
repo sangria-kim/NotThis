@@ -28,6 +28,7 @@ Function .onInit
   IfFileExists "$ExistingDir\MarkupNote.exe" 0 legacy
   IfFileExists "$ExistingDir\Uninstall.exe" 0 legacy
   GetFullPathName $ExistingDir "$ExistingDir"
+  StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
   Return
 legacy:
@@ -37,6 +38,7 @@ legacy:
   IfFileExists "${DEFAULT_DIR}\MarkupNote.exe" 0 done
   IfFileExists "${DEFAULT_DIR}\Uninstall.exe" 0 done
   GetFullPathName $ExistingDir "${DEFAULT_DIR}"
+  StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
 done:
 FunctionEnd
@@ -46,9 +48,11 @@ Function CheckInstallDirectory
   StrCmp $INSTDIR "" invalid
   StrCpy $0 $INSTDIR 2 1
   StrCmp $0 ":\" 0 invalid
-  ClearErrors
-  GetFullPathName $INSTDIR "$INSTDIR"
-  IfErrors invalid
+  ; Resolve syntax only: NSIS GetFullPathName rejects paths whose parents do not exist.
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r1, p 0) i .r2'
+  IntCmp $2 0 invalid 0 0
+  IntCmp $2 ${NSIS_MAX_STRLEN} invalid 0 invalid
+  StrCpy $INSTDIR $1
   StrCmp $INSTDIR "" invalid
   StrCmp $ExistingDir "" checkEmpty
   StrCmp $INSTDIR $ExistingDir ok
@@ -59,10 +63,15 @@ checkEmpty:
   StrCpy $0 $INSTDIR 2
   StrCmp $INSTDIR "$0\" invalid
   StrCmp $INSTDIR "$0" invalid
-  IfFileExists "$INSTDIR\*.*" 0 checkFile
+  ; A missing leaf or parent is normal: SetOutPath creates the directory later.
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r2 ?e'
+  Pop $3
+  IntCmp $2 -1 missing 0 0
+  IntOp $4 $2 & 0x10
+  StrCmp $4 0 invalid
   ClearErrors
   FindFirst $0 $1 "$INSTDIR\*"
-  IfErrors invalid
+  IfErrors emptyScan
 loop:
   StrCmp $1 "." next
   StrCmp $1 ".." next
@@ -77,8 +86,23 @@ next:
 done:
   FindClose $0
   Goto ok
-checkFile:
-  IfFileExists "$INSTDIR" invalid ok
+emptyScan:
+  ; Enumeration of an existing empty directory can return FILE_NOT_FOUND.
+  System::Alloc 592
+  Pop $5
+  System::Call 'kernel32::FindFirstFileW(w "$INSTDIR\*", p r5) p .r6 ?e'
+  Pop $3
+  System::Free $5
+  StrCmp $6 -1 emptyResult
+  System::Call 'kernel32::FindClose(p r6)'
+  Goto invalid
+emptyResult:
+  StrCmp $3 2 ok
+  Goto invalid
+missing:
+  StrCmp $3 2 ok
+  StrCmp $3 3 ok
+  Goto invalid
 invalid:
   Push "설치할 수 있는 폴더를 선택하세요. 드라이브 자체나 파일은 선택할 수 없습니다."
   Return
@@ -105,7 +129,11 @@ Section
   ClearErrors
   SetOutPath "$INSTDIR"
   IfErrors installFailed
+!ifdef NSIS_WIN32_MAKENSIS
+  File /r "${PAYLOAD}\*"
+!else
   File /r "${PAYLOAD}/*"
+!endif
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed
