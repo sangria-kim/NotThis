@@ -1,5 +1,15 @@
 # 마크업 노트
 
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.1/MarkupNote-1.0.1-rc.1-win-x64-setup.exe)
+
+**Windows 11 x64 · 1.0.1-rc.1 시험판 · 설치 파일(.exe)**
+
+버튼을 눌러 받은 파일을 실행하세요. 압축을 풀거나 Git 명령을 실행할 필요가 없습니다. 비공개 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
+
+이 시험판은 HTML·PNG/JPG·Markdown을 지원합니다. 화면 클릭으로 메모 추가, 번호 드래그로 이동, 번호 우클릭으로 삭제합니다. 이 파일은 서명되지 않았으며, 기존 마크업 노트가 있으면 같은 위치에 업데이트됩니다. 회사 실행 정책을 따르세요.
+
+## 기존 버전 1.0.0 안내
+
 Windows 11 x64에서 이미지, HTML 화면, PowerPoint 슬라이드 위에 번호로 표시하고 메모하는 로컬 데스크톱 앱입니다. 오프라인으로 설치하고 사용할 수 있습니다.
 
 ## 다른 PC에 설치하기
