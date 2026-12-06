@@ -1,8 +1,8 @@
 # 마크업 노트
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.6/MarkupNote-1.0.1-rc.6-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.7/MarkupNote-1.0.1-rc.7-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.6 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.7 시험판 · 설치 파일(.exe)**
 
 버튼을 눌러 받은 파일을 실행한 뒤 **설치 위치**에서 폴더를 고르세요. 압축을 풀거나 Git 명령을 실행할 필요가 없습니다. 비공개 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
 
@@ -11,6 +11,8 @@
 설치 폴더의 **samples**에는 예제가 들어 있고, **feedback**은 파일 저장의 기본 위치입니다. 탐색기에서 복사한 전체 파일 경로를 앱 상단에 붙여넣고 Enter로 열 수 있습니다. 기존 피드백 파일은 업데이트·제거 시 보존합니다.
 
 오른쪽 상단 **파일 저장**을 누른 뒤 이름을 입력하고 Enter를 누르면 기본 **feedback** 폴더 안에 새 저장본을 만듭니다. 다른 폴더에 저장하려면 **위치 변경**을 누르세요.
+
+AI에 전달할 때는 저장 폴더에서 표시 없는 `original-001.png`, 번호 표시 `screen-001.png`, 대상·좌표·변경 요청이 들어 있는 `feedback.md`를 함께 사용하세요. `project.afreview`는 앱에서 다시 열 때 사용합니다. 수정 대상 입력은 선택입니다. 일반 이미지 파일 외에는 주석 없는 화면 캡처를 원본으로 저장하며, 앱에서 자동 전송하지 않습니다.
 
 ## 기존 버전 1.0.0 안내
 
