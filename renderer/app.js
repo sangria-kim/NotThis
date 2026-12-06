@@ -232,6 +232,15 @@
       num.className = "badge";
       num.textContent = a.number;
       head.append(num);
+      const target=document.createElement("input");
+      target.type="text";
+      target.className="note-target";
+      target.maxLength=300;
+      target.placeholder="수정 대상 (선택, 예: 왼쪽 카드 이미지)";
+      target.setAttribute("aria-label",a.number+"번 수정 대상");
+      target.value=a.target||"";
+      target.oninput=()=>{a.target=target.value;dirty(true);};
+      target.onfocus=()=>markSelected(a.id);
       const textarea = document.createElement("textarea");
       textarea.id = "memo-" + a.id;
       textarea.maxLength = 20000;
@@ -244,7 +253,7 @@
       };
       textarea.onfocus = () => markSelected(a.id);
       card.addEventListener("pointerdown", () => markSelected(a.id));
-      card.append(head, textarea);
+      card.append(head,target,textarea);
       box.append(card);
     }
   }

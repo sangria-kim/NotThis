@@ -131,6 +131,7 @@ async function run() {
       await page.mouse.up();
     };
     await click(.23,.3);
+    await page.getByLabel("1번 수정 대상").fill("왼쪽 카드 썸네일");
     await page.getByLabel("1번 메모").fill("색상을 조정해 주세요.");
     await click(.55,.55);
     await page.getByLabel("2번 메모").fill("삭제 테스트");
@@ -144,7 +145,12 @@ async function run() {
     assert.equal(pin.memo,"색상을 조정해 주세요.");
     assert.equal(project.screens[0].annotations.length,1);
     assert.ok(Math.abs(pin.point.x-.32)<.01&&Math.abs(pin.point.y-.41)<.01);
-    assert.match(await fs.readFile(path.join(out,"feedback.md"),"utf8"),/색상을 조정/);
+    const handoff=await fs.readFile(path.join(out,"feedback.md"),"utf8");
+    assert.match(handoff,/변경 요청: 색상을 조정/);
+    assert.match(handoff,/수정 대상: 왼쪽 카드 썸네일/);
+    assert.match(handoff,/위치: 점 \(x=\d+, y=\d+\)/);
+    assert.deepEqual(await fs.readFile(path.join(out,"original-001.png")),Buffer.from(project.screens[0].png.split(",")[1],"base64"));
+    assert.notDeepEqual(await fs.readFile(path.join(out,"screen-001.png")),await fs.readFile(path.join(out,"original-001.png")));
     const ink=await app.evaluate(({nativeImage},{input,png,point})=>{
       const a=nativeImage.createFromPath(input),b=nativeImage.createFromPath(png);
       const {width,height}=a.getSize(),original=a.toBitmap(),annotated=b.toBitmap();
@@ -159,6 +165,7 @@ async function run() {
     assert.deepEqual(await Promise.all([input,jpg].map(sha)),before);
     await open(saved);
     assert.equal(await page.getByLabel("1번 메모").inputValue(),"색상을 조정해 주세요.");
+    assert.equal(await page.getByLabel("1번 수정 대상").inputValue(),"왼쪽 카드 썸네일");
     const scale=await can.evaluate(el=>({ratio:devicePixelRatio,pixels:el.width,display:el.getBoundingClientRect().width}));
     assert.ok(scale.ratio>=2&&Math.abs(scale.pixels-scale.display*scale.ratio)<=2,JSON.stringify(scale));
     const previewBefore=await can.evaluate(el=>el.toDataURL());
@@ -173,6 +180,7 @@ async function run() {
     const areaSave=await save("영역 메모");
     const area=areaSave.project.screens[0].annotations.find(a=>a.number===3);
     assert.equal(area.type,"region"); assert.equal(area.memo,"이 영역 확인");
+    assert.match(await fs.readFile(path.join(areaSave.dir,"feedback.md"),"utf8"),/위치: 영역 \(x=\d+~\d+, y=\d+~\d+\)/);
     assert.ok(Math.abs(area.points[0].x-.61)<.01&&Math.abs(area.points[0].y-.58)<.01);
     assert.ok(Math.abs(area.points[1].x-.85)<.01&&Math.abs(area.points[1].y-.78)<.01);
     const outlineInk=await app.evaluate(({nativeImage},{input,a,b})=>{
@@ -201,8 +209,9 @@ async function run() {
     await page.getByLabel("1번 메모").fill("마크다운 메모");
     const md=await save();
     assert.equal(md.project.source.kind,"markdown");
-    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
+    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
     async function htmlCapture(scroll) {
+      const previousCanvas=await can.evaluate(el=>el.toDataURL());
       const newWindow = app.waitForEvent("window", (p) => p !== page);
       await open(html);
       const popup = await newWindow;
@@ -228,8 +237,9 @@ async function run() {
       assert.equal(info.remote, 0);
       if (font) assert.ok(info.font);
       await popup.locator("#capture").click();
-      await page.getByText("HTML 캡처",{exact:true}).waitFor();
-      await button("busy").waitFor({state:"hidden"});
+      await page.waitForFunction(previous=>document.getElementById("busy").hidden
+        && document.getElementById("kind").textContent==="HTML 캡처"
+        && document.getElementById("canvas").toDataURL()!==previous,previousCanvas);
       await click(.4,.4);
       await page.getByLabel("1번 메모").fill("HTML 메모");
       return (await save()).project.screens[0];
