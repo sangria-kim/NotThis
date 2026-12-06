@@ -13,10 +13,10 @@
   <body>
     <header class="appbar">
       <button id="choose">파일 열기</button>
-      <button id="save" class="primary" disabled>파일 저장</button>
       <input id="filePath" type="text" aria-label="파일 경로"
         placeholder="파일 경로 붙여넣기 → Enter" autocomplete="off" spellcheck="false" />
       <div class="spacer"></div><span id="stateLabel"></span>
+      <button id="save" class="primary" disabled>파일 저장</button>
     </header>
     <main id="home">
       <div class="welcome"><div class="drop" id="drop">
@@ -40,6 +40,19 @@
         <aside><div class="asideHead"><h2>메모 <small id="count"></small></h2></div><div id="notes"></div></aside>
       </div>
     </main>
+    <dialog id="saveDialog" aria-labelledby="saveTitle">
+      <form id="saveForm">
+        <h2 id="saveTitle">피드백 저장</h2>
+        <label for="saveName">저장 이름</label>
+        <input id="saveName" required maxlength="80" autocomplete="off" autofocus />
+        <p class="save-destination"><span id="saveParent"></span><button id="saveWhere" type="button">위치 변경</button></p>
+        <p id="saveError" role="alert" hidden></p>
+        <div class="save-actions">
+          <button id="saveCancel" type="button">취소</button>
+          <button id="saveConfirm" type="submit" class="primary">저장</button>
+        </div>
+      </form>
+    </dialog>
     <div id="busy" class="overlay" hidden>
       <div><span class="spinner"></span><b id="busyText"></b></div>
     </div>

@@ -4,7 +4,22 @@ const path=require("node:path");
 const {randomUUID}=require("node:crypto");
 const {check,validate,pngData,MAX_BYTES,localPath}=require("./model");
 const escape=(text)=>text.replace(/[\u0000-\u001f\u007f]/g," ").replace(/[\\\x60*_{}\[\]<>()#+\-.!|~&]/g,"\\$&");
-async function writeBundle(parent,project,images,decode) {
+function bundleName(value) {
+  check(typeof value==="string", "저장 이름을 입력해 주세요.");
+  const name=value.trim();
+  check(name.length>0&&name.length<=80, "저장 이름은 1~80자로 입력해 주세요.");
+  check(!/[<>:"/\\|?*\u0000-\u001f]/.test(name)&&!name.endsWith(".")
+    &&! /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name),
+      "이 이름으로 저장할 수 없습니다. 경로 기호나 Windows 예약 이름을 빼 주세요.");
+  return name;
+}
+async function ensureAvailable(out) {
+  let entry;
+  try { entry=await fs.lstat(out); }
+  catch(e) { if(e.code!=="ENOENT")throw e; }
+  check(!entry, "같은 이름으로 저장된 항목이 있습니다. 다른 이름을 입력해 주세요.");
+}
+async function writeBundle(parent,project,images,decode,name) {
   check(localPath(parent),"로컬 저장 위치를 선택해 주세요.");
   validate(project);
   const marked=project.screens.filter(s=>s.annotations.length);
@@ -19,7 +34,8 @@ async function writeBundle(parent,project,images,decode) {
   let bytes=Buffer.byteLength(json);
   check(bytes<=MAX_BYTES,"프로젝트 용량이 200MB를 초과했습니다.");
   const id=randomUUID(),temp=path.join(parent,".memo-"+id);
-  const out=path.join(parent,"memo-"+id);
+  const out=path.join(parent,name===undefined?"memo-"+id:bundleName(name));
+  await ensureAvailable(out);
   await fs.mkdir(temp);
   try{
     await fs.writeFile(path.join(temp,"project.afreview"),json,{flag:"wx"});
@@ -36,6 +52,7 @@ async function writeBundle(parent,project,images,decode) {
       md.push("");
     }
     await fs.writeFile(path.join(temp,"feedback.md"),md.join("\n"),{flag:"wx"});
+    await ensureAvailable(out);
     await fs.rename(temp,out);
   }catch(e){
     await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});
