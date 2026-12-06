@@ -58,6 +58,12 @@ async function run() {
     page.on("dialog", (d) => d.accept());
     const buttonNames = await page.locator("header button").allTextContents();
     assert.deepEqual(buttonNames,["파일 열기","파일 저장"]);
+    const filePathBox=await page.locator("#filePath").boundingBox();
+    const saveBox=await page.locator("#save").boundingBox();
+    const headerBox=await page.locator("header").boundingBox();
+    assert.ok(saveBox.x > filePathBox.x+filePathBox.width,"Save must sit to the right of file path.");
+    assert.ok(headerBox.x+headerBox.width-(saveBox.x+saveBox.width)<32,"Save must stay at the right edge.");
+
     let destination=temp;
     async function open(file) {
       await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
