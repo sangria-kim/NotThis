@@ -1,0 +1,21 @@
+name: Windows installer
+on:
+  pull_request:
+    paths:
+      - installer/windows.nsi
+      - tests/windows-installer.ps1
+      - .github/workflows/windows-installer.yml
+permissions:
+  contents: read
+jobs:
+  installer-paths:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --yes --no-progress
+      - name: Verify fresh paths and upgrades
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/windows-installer.ps1
