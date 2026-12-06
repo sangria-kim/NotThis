@@ -6,8 +6,8 @@ function workspacePaths(platform, appPath, resourcesPath, executable, documents)
   // Do not use Electron's binary folder when running from the development tree.
   const installed = platform === "win32" && resourcesPath &&
     p.resolve(appPath).toLowerCase() === p.resolve(resourcesPath, "app").toLowerCase() &&
-    p.basename(executable).toLowerCase() === "markupnote.exe";
-  const root = installed ? p.dirname(executable) : p.join(documents, "MarkupNote");
+    ["notthis.exe","markupnote.exe"].includes(p.basename(executable).toLowerCase());
+  const root = installed ? p.dirname(executable) : p.join(documents, "NotThis");
   return { samples: p.join(root, "samples"), feedback: p.join(root, "feedback") };
 }
 

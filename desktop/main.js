@@ -11,6 +11,7 @@ const {
   Menu,
 } = require("electron");
 const fs = require("node:fs/promises");
+const { mkdirSync } = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const {
@@ -26,6 +27,13 @@ const {
 const { serve } = require("./local-html");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
+// Keep the existing installed app's settings and caches during the package rename.
+if(process.platform==="win32"&&app.isPackaged){
+  const profile=path.join(app.getPath("appData"),"artifact-feedback");
+  mkdirSync(profile,{recursive:true});
+  app.setPath("userData",profile);
+}
+
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -315,7 +323,7 @@ app.whenReady().then(async () => {
     backgroundColor: "#f5f7f5",
     webPreferences: prefs,
     show: false,
-    title: "마크업 노트",
+    title: "이거 아니야",
   });
   lockContents(main.webContents);
   main.on("close", (e) => {

@@ -52,6 +52,7 @@ async function run() {
   });
   try {
     const page = await app.firstWindow();
+    assert.equal(await page.title(),"이거 아니야");
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));

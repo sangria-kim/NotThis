@@ -31,7 +31,7 @@ try {
     throw new Error("Electron 버전을 확인해 주세요.");
   fs.renameSync(
     path.join(payload, "electron.exe"),
-    path.join(payload, "MarkupNote.exe"),
+    path.join(payload, "NotThis.exe"),
   );
   fs.rmSync(path.join(payload, "resources", "default_app.asar"));
   const resources = path.join(payload, "resources", "app");
@@ -61,12 +61,13 @@ try {
   const manifestFile = path.join(temp, "remove.nsh");
   fs.writeFileSync(manifestFile, deletes.join("\n"));
   const version = require("../package.json").version;
-  const filename = `MarkupNote-${version}-win-x64-setup.exe`,
+  const filename = `NotThis-${version}-win-x64-setup.exe`,
     installer = path.join(temp, filename);
   execFileSync(
     "makensis",
     [
       "-V2",
+      "-INPUTCHARSET", "UTF8",
       "-DOUTPUT_EXE=" + installer,
       "-DAPP_VERSION=" + version,
       "-DPAYLOAD=" + payload,

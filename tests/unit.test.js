@@ -193,10 +193,11 @@ test("Windows 설치 경로의 예제·피드백 폴더 및 개발 환경 기본
   const { workspacePaths }=require("../desktop/workspace-paths");
   const home=String.raw`C:\Users\user\Documents`;
   const dir=String.raw`D:\팀 앱\MarkupNote`;
-  const install=workspacePaths("win32",dir+"\\resources\\app",dir+"\\resources",dir+"\\MarkupNote.exe",home);
+  const install=workspacePaths("win32",dir+"\\resources\\app",dir+"\\resources",dir+"\\NotThis.exe",home);
   assert.deepEqual(install,{samples:dir+"\\samples",feedback:dir+"\\feedback"});
+  assert.deepEqual(workspacePaths("win32",dir+"\\resources\\app",dir+"\\resources",dir+"\\MarkupNote.exe",home),install);
   const dev=workspacePaths("win32",String.raw`C:\src`,dir+"\\resources",dir+"\\electron.exe",home);
-  assert.equal(dev.feedback,home+"\\MarkupNote\\feedback");
+  assert.equal(dev.feedback,home+"\\NotThis\\feedback");
 });
 
 test("저장 이름은 새 하위 폴더만 만들고 기존 폴더와 잘못된 이름은 거부한다", async()=>{

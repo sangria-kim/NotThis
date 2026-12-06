@@ -1,8 +1,8 @@
 {
-  "name": "artifact-feedback",
-  "version": "1.0.1-rc.7",
+  "name": "notthis",
+  "version": "1.0.1-rc.8",
   "private": true,
-  "description": "로컬 산출물 피드백 도구",
+  "description": "이거 아니야 (NotThis): AI에 화면 수정 요청을 전달하는 로컬 앱",
   "main": "desktop/main.js",
   "scripts": {
     "start": "electron .",
