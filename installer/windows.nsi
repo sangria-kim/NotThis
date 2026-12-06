@@ -4,7 +4,8 @@ Unicode true
 Name "${DISPLAY_NAME}"
 OutFile "${OUTPUT_EXE}"
 !define MARKUP_REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote"
-!define DEFAULT_DIR "$LOCALAPPDATA\Programs\MarkupNote"
+!define DEFAULT_DIR "$LOCALAPPDATA\Programs\NotThis"
+!define LEGACY_DEFAULT_DIR "$LOCALAPPDATA\Programs\MarkupNote"
 InstallDir "${DEFAULT_DIR}"
 Var ExistingDir
 RequestExecutionLevel user
@@ -16,7 +17,7 @@ ShowUninstDetails nevershow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\MarkupNote.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\NotThis.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "${DISPLAY_NAME} 실행"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -26,7 +27,9 @@ Function .onInit
   SetShellVarContext current
   ReadRegStr $ExistingDir HKCU "${MARKUP_REG}" "InstallLocation"
   StrCmp $ExistingDir "" legacy
+  IfFileExists "$ExistingDir\NotThis.exe" existingExecutable
   IfFileExists "$ExistingDir\MarkupNote.exe" 0 legacy
+existingExecutable:
   IfFileExists "$ExistingDir\Uninstall.exe" 0 legacy
   GetFullPathName $ExistingDir "$ExistingDir"
   StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
@@ -35,10 +38,10 @@ Function .onInit
 legacy:
   StrCpy $ExistingDir ""
   ReadRegStr $0 HKCU "${MARKUP_REG}" "UninstallString"
-  StrCmp $0 '"${DEFAULT_DIR}\Uninstall.exe"' 0 done
-  IfFileExists "${DEFAULT_DIR}\MarkupNote.exe" 0 done
-  IfFileExists "${DEFAULT_DIR}\Uninstall.exe" 0 done
-  GetFullPathName $ExistingDir "${DEFAULT_DIR}"
+  StrCmp $0 '"${LEGACY_DEFAULT_DIR}\Uninstall.exe"' 0 done
+  IfFileExists "${LEGACY_DEFAULT_DIR}\MarkupNote.exe" 0 done
+  IfFileExists "${LEGACY_DEFAULT_DIR}\Uninstall.exe" 0 done
+  GetFullPathName $ExistingDir "${LEGACY_DEFAULT_DIR}"
   StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
 done:
@@ -163,13 +166,13 @@ Section
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed
-  CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\MarkupNote.exe"
+  CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\NotThis.exe"
   IfErrors installFailed
   Delete "$SMPROGRAMS\마크업 노트.lnk"
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayName" "${DISPLAY_NAME}"
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${MARKUP_REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "${MARKUP_REG}" "DisplayIcon" "$INSTDIR\MarkupNote.exe"
+  WriteRegStr HKCU "${MARKUP_REG}" "DisplayIcon" "$INSTDIR\NotThis.exe"
   WriteRegStr HKCU "${MARKUP_REG}" "InstallLocation" "$INSTDIR"
   Goto finish
 installFailed:
@@ -184,6 +187,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\마크업 노트.lnk"
   DeleteRegKey HKCU "${MARKUP_REG}"
   !include "${DELETE_MANIFEST}"
+  Delete "$INSTDIR\MarkupNote.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

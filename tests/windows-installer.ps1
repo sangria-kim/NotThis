@@ -9,13 +9,13 @@ $nsis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
 if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
 $payload = Join-Path $root 'payload'
 $null = New-Item -ItemType Directory -Path $payload
-Set-Content -LiteralPath (Join-Path $payload 'MarkupNote.exe') -Value 'test fixture only'
+Set-Content -LiteralPath (Join-Path $payload 'NotThis.exe') -Value 'test fixture only'
 $samples = Join-Path $root 'samples-source'
 $null = New-Item -ItemType Directory -Path $samples
 Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination $samples
 $manifest = Join-Path $root 'remove.nsh'
-Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\MarkupNote.exe"'
-$installer = Join-Path $root 'MarkupNote-path-fixture-installer.exe'
+Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\NotThis.exe"'
+$installer = Join-Path $root 'NotThis-path-fixture-installer.exe'
 & $nsis /WX /V2 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
 
@@ -28,7 +28,7 @@ function Assert-Installed([string]$Path) {
     if ((Get-ItemProperty -LiteralPath $reg -Name DisplayName).DisplayName -ne '이거 아니야') { throw 'Wrong registered display name' }
     $programs = [Environment]::GetFolderPath('Programs')
     if (!(Test-Path -LiteralPath (Join-Path $programs '이거 아니야.lnk'))) { throw 'Missing renamed Start menu shortcut' }
-    if (!(Test-Path -LiteralPath (Join-Path $Path 'MarkupNote.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
+    if (!(Test-Path -LiteralPath (Join-Path $Path 'NotThis.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
     if ((Get-ItemProperty -LiteralPath $reg -Name InstallLocation).InstallLocation -ne $Path) { throw 'Wrong registered installation path' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'samples\sample.md') -PathType Leaf)) { throw "Missing samples at $Path" }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'feedback') -PathType Container)) { throw "Missing feedback folder at $Path" }
@@ -71,6 +71,21 @@ try {
     Set-Content -LiteralPath $sentinel -Value 'untouched'
     Remove-Test $emptyPath
     if ((Get-Content -LiteralPath $sentinel) -ne 'untouched') { throw 'User output was removed' }
+
+    $legacy = Join-Path $root 'Legacy MarkupNote folder'
+    $null = New-Item -ItemType Directory -Path (Join-Path $legacy 'feedback') -Force
+    $legacyMemo = Join-Path $legacy 'feedback\legacy-notes.md'
+    Set-Content -LiteralPath $legacyMemo -Value 'legacy feedback'
+    Set-Content -LiteralPath (Join-Path $legacy 'MarkupNote.exe') -Value 'legacy fixture'
+    Set-Content -LiteralPath (Join-Path $legacy 'Uninstall.exe') -Value 'legacy fixture'
+    $null = New-Item -Path $reg -Force
+    Set-ItemProperty -LiteralPath $reg -Name InstallLocation -Value $legacy
+    $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+    if ($result.ExitCode -ne 0) { throw 'Upgrade from the legacy executable failed' }
+    Assert-Installed $legacy
+    if ((Get-Content -LiteralPath $legacyMemo) -ne 'legacy feedback') { throw 'Brand upgrade moved or altered legacy feedback' }
+    Remove-Test $legacy
+    if (Test-Path -LiteralPath (Join-Path $legacy 'MarkupNote.exe')) { throw 'Legacy executable was left installed' }
 
     $occupiedPath = Join-Path $root 'Has a document'
     $null = New-Item -ItemType Directory -Path $occupiedPath
