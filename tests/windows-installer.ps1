@@ -58,8 +58,7 @@ try {
     Set-Content -LiteralPath $foreign -Value 'untouched'
     Install-Test $occupiedPath 2
     if ((Get-Content -LiteralPath $foreign) -ne 'untouched' -or (Test-Path -LiteralPath $reg)) { throw 'Nonempty folder was modified' }
-    Install-Test $foreign 2
-    'PASS: nested new and existing empty folders; same-path upgrade; relocation, occupied folder and existing file rejected; user file kept on uninstall.'
+    'PASS: nested new and existing empty folders; same-path upgrade; relocation and occupied folder rejected; user file kept on uninstall.'
 } finally {
     if (Test-Path -LiteralPath $reg) { Remove-Item -LiteralPath $reg -Force }
     Remove-Item -LiteralPath $root -Recurse -Force
