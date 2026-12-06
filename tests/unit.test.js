@@ -204,3 +204,14 @@ test("저장 이름은 새 하위 폴더만 만들고 기존 폴더와 잘못된
     assert.equal(await fs.readFile(path.join(out,"project.afreview"),"utf8"),saved);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test("영역 메모는 유효한 두 꼭짓점만 저장하며 이전 점·자유선 기록도 유지한다", async()=>{
+  const p=await project(),s=p.screens[0];
+  const region={id:"area",type:"region",number:3,memo:"영역",points:[{x:.13,y:.2},{x:.5,y:.6}]};
+  s.annotations.push(region);
+  assert.deepEqual(validate(JSON.parse(JSON.stringify(p))).screens[0].annotations.map(a=>a.type),["pin","stroke","region"]);
+  for(const points of [[{x:.2,y:.2},{x:.2,y:.4}],[{x:.6,y:.4},{x:.2,y:.2}],[{x:.2,y:.2},{x:2,y:.5}],[{x:0,y:0},{x:1,y:1},{x:.5,y:.5}]]){
+    region.points=points;
+    assert.throws(()=>validate(p),/주석 좌표/);
+  }
+});

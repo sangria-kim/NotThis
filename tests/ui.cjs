@@ -47,7 +47,7 @@ async function run() {
   const htmlHash = await sha(html);
   const app = await electron.launch({
     executablePath: process.env.ELECTRON_EXECUTABLE || undefined,
-    args: [root, "--user-data-dir=" + path.join(temp, "profile")],
+    args: [root, "--force-device-scale-factor=2", "--user-data-dir=" + path.join(temp, "profile")],
     timeout: 30000,
   });
   try {
@@ -159,8 +159,36 @@ async function run() {
     assert.deepEqual(await Promise.all([input,jpg].map(sha)),before);
     await open(saved);
     assert.equal(await page.getByLabel("1번 메모").inputValue(),"색상을 조정해 주세요.");
-    await click(.8,.2);
-    await page.getByLabel("3번 메모").fill("번호 유지");
+    const scale=await can.evaluate(el=>({ratio:devicePixelRatio,pixels:el.width,display:el.getBoundingClientRect().width}));
+    assert.ok(scale.ratio>=2&&Math.abs(scale.pixels-scale.display*scale.ratio)<=2,JSON.stringify(scale));
+    const previewBefore=await can.evaluate(el=>el.toDataURL());
+    const from=await at(.8,.72),to=await at(.56,.52);
+    await page.mouse.move(from.x,from.y); await page.mouse.down();
+    await page.mouse.move(to.x,to.y,{steps:8});
+    assert.notEqual(await can.evaluate(el=>el.toDataURL()),previewBefore);
+    assert.equal(await page.getByLabel("3번 메모").count(),0);
+    await page.mouse.up();
+    await page.getByLabel("3번 메모").fill("이 영역 확인");
+    await drag(.56,.52,.61,.58);
+    const areaSave=await save("영역 메모");
+    const area=areaSave.project.screens[0].annotations.find(a=>a.number===3);
+    assert.equal(area.type,"region"); assert.equal(area.memo,"이 영역 확인");
+    assert.ok(Math.abs(area.points[0].x-.61)<.01&&Math.abs(area.points[0].y-.58)<.01);
+    assert.ok(Math.abs(area.points[1].x-.85)<.01&&Math.abs(area.points[1].y-.78)<.01);
+    const outlineInk=await app.evaluate(({nativeImage},{input,a,b})=>{
+      const src=nativeImage.createFromPath(input),out=nativeImage.createFromPath(a),{width,height}=out.getSize(),original=src.toBitmap(),marked=out.toBitmap();
+      const x=Math.round((b[0].x+b[1].x)/2*width),y=Math.round(b[1].y*height);let changed=0;
+      for(let j=y-4;j<=y+4;j++)for(let i=x-10;i<=x+10;i++){
+        const k=(j*width+i)*4;if(!original.subarray(k,k+4).equals(marked.subarray(k,k+4)))changed++;
+      }
+      return changed;
+    },{input,a:path.join(areaSave.dir,"screen-001.png"),b:area.points});
+    assert.ok(outlineInk>50);
+    await open(areaSave.file);
+    assert.equal(await page.getByLabel("3번 메모").inputValue(),"이 영역 확인");
+    const areaBadge=await at(.61,.58);
+    await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
+    assert.equal(await page.getByLabel("3번 메모").count(),0);
     await open(path.join(dir,"sample.pptx"));
     assert.match(await button("toastText").textContent(),/지원하지 않는/);
     await open(jpg);
@@ -173,7 +201,7 @@ async function run() {
     await page.getByLabel("1번 메모").fill("마크다운 메모");
     const md=await save();
     assert.equal(md.project.source.kind,"markdown");
-    console.log("PASS 버튼 2개, 메모 추가·이동·삭제, 저장 PNG·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
+    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
     async function htmlCapture(scroll) {
       const newWindow = app.waitForEvent("window", (p) => p !== page);
       await open(html);
