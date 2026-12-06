@@ -515,3 +515,7 @@ aside {
   border: 0;
   padding: 2px 4px;
 }
+
+/* Keep the primary command bar small. */
+.appbar button { flex: 0 0 auto; }
+#viewport canvas { touch-action:none; cursor:crosshair; }

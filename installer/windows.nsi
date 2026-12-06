@@ -22,7 +22,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\마크업 노트.lnk" "$INSTDIR\MarkupNote.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote" "DisplayName" "마크업 노트"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote" "DisplayIcon" "$INSTDIR\MarkupNote.exe"
 SectionEnd

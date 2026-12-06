@@ -1,6 +1,6 @@
 {
   "name": "artifact-feedback",
-  "version": "1.0.0",
+  "version": "1.0.1-rc.1",
   "private": true,
   "description": "로컬 산출물 피드백 도구",
   "main": "desktop/main.js",

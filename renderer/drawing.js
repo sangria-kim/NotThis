@@ -61,34 +61,11 @@ window.drawing = (() => {
       }
     }
   }
-  function hit(annotations, p, w, h) {
-    const x = p.x * w,
-      y = p.y * h;
-    function lineDistance(a, b) {
-      const dx = (b.x - a.x) * w,
-        dy = (b.y - a.y) * h;
-      const t = clamp(
-        ((x - a.x * w) * dx + (y - a.y * h) * dy) / (dx * dx + dy * dy || 1),
-        0,
-        1,
-      );
-      return Math.hypot(x - a.x * w - t * dx, y - a.y * h - t * dy);
-    }
-    return annotations
-      .slice()
-      .reverse()
-      .find((a) => {
-        const b = geometry(a, w, h);
-        return (
-          ((x - b.x) / (b.rx + 3)) ** 2 + ((y - b.y) / (b.ry + 3)) ** 2 <= 1 ||
-          (a.type === "stroke" &&
-            a.points.some(
-              (q, i) =>
-                i > 0 &&
-                lineDistance(a.points[i - 1], q) < Math.max(5, b.ry * 0.65),
-            ))
-        );
-      });
+  function hitBadge(annotations, p, w, h) {
+    return annotations.slice().reverse().find((a) => {
+      const b=geometry(a,w,h);
+      return ((p.x*w-b.x)/(b.rx+3))**2+((p.y*h-b.y)/(b.ry+3))**2<=1;
+    });
   }
   function translate(a, dx, dy) {
     const pts = a.type === "pin" ? [a.point] : a.points;
@@ -112,5 +89,5 @@ window.drawing = (() => {
       ? { ...a, point: moved[0] }
       : { ...a, points: moved };
   }
-  return { paint, hit, translate, clamp };
+  return { paint, hitBadge, translate, clamp };
 })();

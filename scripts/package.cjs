@@ -56,13 +56,15 @@ try {
   manifest("");
   const manifestFile = path.join(temp, "remove.nsh");
   fs.writeFileSync(manifestFile, deletes.join("\n"));
-  const filename = "MarkupNote-1.0.0-win-x64-setup.exe",
+  const version = require("../package.json").version;
+  const filename = `MarkupNote-${version}-win-x64-setup.exe`,
     installer = path.join(temp, filename);
   execFileSync(
     "makensis",
     [
       "-V2",
       "-DOUTPUT_EXE=" + installer,
+      "-DAPP_VERSION=" + version,
       "-DPAYLOAD=" + payload,
       "-DDELETE_MANIFEST=" + manifestFile,
       path.join(root, "installer/windows.nsi"),

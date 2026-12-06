@@ -57,7 +57,7 @@ function validate(project, decode) {
   check(
     src &&
       string(src.name, 1024) &&
-      ["image", "html", "pptx"].includes(src.kind) &&
+      ["image", "html", "markdown", "pptx"].includes(src.kind) &&
       (src.originalPath === undefined || string(src.originalPath, 32767)),
     "원본 정보가 올바르지 않습니다.",
   );
@@ -103,6 +103,8 @@ function validate(project, decode) {
       "주석 목록이 올바르지 않습니다.",
     );
     const numbers = new Set();
+    check(s.nextNumber === undefined || (Number.isSafeInteger(s.nextNumber) && s.nextNumber > 0
+      && s.annotations.every((a) => a && a.number < s.nextNumber)), "다음 메모 번호가 올바르지 않습니다.");
     for (const a of s.annotations) {
       check(
         a && ["pin", "stroke"].includes(a.type),
