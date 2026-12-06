@@ -146,6 +146,15 @@
     await accept(await value(af.open(file)));
   }
   $("choose").onclick = () => action("파일 여는 중…", async () => open(await value(af.choose())));
+  $("filePath").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    const file=e.currentTarget.value.trim();
+    if(file) action("파일 여는 중…", () => open(file));
+  });
+  document.addEventListener("keydown", (e) => {
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();$("filePath").focus();$("filePath").select();}
+  });
   document.addEventListener("dragover", (e) => {
     e.preventDefault();
     $("drop").classList.add("over");

@@ -10,10 +10,13 @@ if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
 $payload = Join-Path $root 'payload'
 $null = New-Item -ItemType Directory -Path $payload
 Set-Content -LiteralPath (Join-Path $payload 'MarkupNote.exe') -Value 'test fixture only'
+$samples = Join-Path $root 'samples-source'
+$null = New-Item -ItemType Directory -Path $samples
+Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination $samples
 $manifest = Join-Path $root 'remove.nsh'
 Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\MarkupNote.exe"'
 $installer = Join-Path $root 'MarkupNote-path-fixture-installer.exe'
-& $nsis /WX /V2 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DDELETE_MANIFEST=$manifest" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
+& $nsis /WX /V2 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
 
 function Install-Test([string]$Path, [int]$Expected) {
@@ -24,6 +27,8 @@ function Install-Test([string]$Path, [int]$Expected) {
 function Assert-Installed([string]$Path) {
     if (!(Test-Path -LiteralPath (Join-Path $Path 'MarkupNote.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
     if ((Get-ItemProperty -LiteralPath $reg -Name InstallLocation).InstallLocation -ne $Path) { throw 'Wrong registered installation path' }
+    if (!(Test-Path -LiteralPath (Join-Path $Path 'samples\sample.md') -PathType Leaf)) { throw "Missing samples at $Path" }
+    if (!(Test-Path -LiteralPath (Join-Path $Path 'feedback') -PathType Container)) { throw "Missing feedback folder at $Path" }
 }
 function Remove-Test([string]$Path) {
     $uninstaller = Join-Path $Path 'Uninstall.exe'
@@ -37,10 +42,22 @@ try {
     if (Test-Path -LiteralPath (Split-Path -Parent $newPath)) { throw 'Invalid fixture' }
     Install-Test $newPath 0
     Assert-Installed $newPath
+    $existingSample = Join-Path $newPath 'samples\sample.md'
+    $existingFeedback = Join-Path $newPath 'feedback\my-notes.md'
+    Set-Content -LiteralPath $existingSample -Value 'edited sample'
+    Set-Content -LiteralPath $existingFeedback -Value 'saved feedback'
     Install-Test $newPath 0
+    if ((Get-Content -LiteralPath $existingSample) -ne 'edited sample' -or (Get-Content -LiteralPath $existingFeedback) -ne 'saved feedback') { throw 'Upgrade changed the workspace' }
     Install-Test $other 2
     Assert-Installed $newPath
     if (Test-Path -LiteralPath $other) { throw 'Replacement installation was created' }
+    Remove-Test $newPath
+    if ((Get-Content -LiteralPath $existingFeedback) -ne 'saved feedback') { throw 'Uninstall removed saved feedback' }
+    # The uninstaller ran in place and cannot delete its own executable. Normal
+    # interactive uninstall uses a temporary copy to remove it; mirror that here.
+    Remove-Item -LiteralPath (Join-Path $newPath 'Uninstall.exe') -Force -ErrorAction SilentlyContinue
+    Install-Test $newPath 0
+    if ((Get-Content -LiteralPath $existingSample) -ne 'edited sample' -or (Get-Content -LiteralPath $existingFeedback) -ne 'saved feedback') { throw 'Reinstall changed the workspace' }
     Remove-Test $newPath
 
     $emptyPath = Join-Path $root 'Empty folder'
@@ -58,7 +75,7 @@ try {
     Set-Content -LiteralPath $foreign -Value 'untouched'
     Install-Test $occupiedPath 2
     if ((Get-Content -LiteralPath $foreign) -ne 'untouched' -or (Test-Path -LiteralPath $reg)) { throw 'Nonempty folder was modified' }
-    'PASS: nested new and existing empty folders; same-path upgrade; relocation and occupied folder rejected; user file kept on uninstall.'
+    'PASS: nested new and existing empty folders; same-path upgrade; relocation and occupied folder rejected; samples and saved feedback survive update, uninstall, and reinstall.'
 } finally {
     if (Test-Path -LiteralPath $reg) { Remove-Item -LiteralPath $reg -Force }
     Remove-Item -LiteralPath $root -Recurse -Force

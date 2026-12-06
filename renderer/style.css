@@ -519,3 +519,12 @@ aside {
 /* Keep the primary command bar small. */
 .appbar button { flex: 0 0 auto; }
 #viewport canvas { touch-action:none; cursor:crosshair; }
+
+#filePath {
+  flex: 0 1 36rem;
+  min-width: 12rem;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}

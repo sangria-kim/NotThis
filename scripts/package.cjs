@@ -40,6 +40,10 @@ try {
     fs.cpSync(path.join(root, item), path.join(resources, item), {
       recursive: true,
     });
+  const samples = path.join(temp, "samples");
+  fs.mkdirSync(samples);
+  for (const file of ["sample.png", "sample.jpg", "sample.html", "sample.css", "sample.md"])
+    fs.copyFileSync(path.join(root, "tests", "fixtures", file), path.join(samples, file));
   const deletes = [];
   function manifest(rel) {
     for (const entry of fs.readdirSync(path.join(payload, rel), {
@@ -66,6 +70,7 @@ try {
       "-DOUTPUT_EXE=" + installer,
       "-DAPP_VERSION=" + version,
       "-DPAYLOAD=" + payload,
+      "-DSAMPLES=" + samples,
       "-DDELETE_MANIFEST=" + manifestFile,
       path.join(root, "installer/windows.nsi"),
     ],
