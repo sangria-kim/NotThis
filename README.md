@@ -1,8 +1,8 @@
 # 마크업 노트
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.2/MarkupNote-1.0.1-rc.2-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/artifact-feedback/releases/download/v1.0.1-rc.3/MarkupNote-1.0.1-rc.3-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.2 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.3 시험판 · 설치 파일(.exe)**
 
 버튼을 눌러 받은 파일을 실행한 뒤 **설치 위치**에서 폴더를 고르세요. 압축을 풀거나 Git 명령을 실행할 필요가 없습니다. 비공개 저장소 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
 
