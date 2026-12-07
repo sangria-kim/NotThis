@@ -169,7 +169,14 @@ async function run() {
     assert.equal(await firstMemo.inputValue()," ","Space must still enter text inside a memo.");
     assert.notEqual(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
     console.log("PASS 커서 기준 휠 확대·축소, 스페이스 드래그 이동·해제, 메모 키 입력");
-    await page.getByLabel("1번 수정 대상").fill("왼쪽 카드 썸네일");
+    assert.equal(await page.locator("#notes input").count(),0);
+    const aNote=page.locator("#notes .card").first();
+    assert.equal(await aNote.locator("textarea").count(),1);
+    const badgeBox=await aNote.locator(".badge").boundingBox();
+    const memoBox=await firstMemo.boundingBox();
+    assert.ok(memoBox.x-(badgeBox.x+badgeBox.width)>=8,"The number badge must have a separate column.");
+    assert.ok(Math.abs(badgeBox.y-memoBox.y)<5,"Align the badge near the top of the memo.");
+    console.log("PASS 메모만 입력하고 번호 배지와 메모 상자가 겹치지 않음");
     await page.getByLabel("1번 메모").fill("색상을 조정해 주세요.");
     await click(.55,.55);
     await page.getByLabel("2번 메모").fill("삭제 테스트");
@@ -191,7 +198,8 @@ async function run() {
     assert.ok(Math.abs(pin.point.x-.32)<.01&&Math.abs(pin.point.y-.41)<.01);
     const handoff=await fs.readFile(path.join(out,"feedback.md"),"utf8");
     assert.match(handoff,/변경 요청: 색상을 조정/);
-    assert.match(handoff,/수정 대상: 왼쪽 카드 썸네일/);
+    assert.doesNotMatch(handoff,/수정 대상:/);
+    assert.equal(pin.target,undefined);
     assert.match(handoff,/위치: 점 \(x=\d+, y=\d+\)/);
     assert.deepEqual(await fs.readFile(path.join(out,"original-001.png")),Buffer.from(project.screens[0].png.split(",")[1],"base64"));
     assert.notDeepEqual(await fs.readFile(path.join(out,"screen-001.png")),await fs.readFile(path.join(out,"original-001.png")));
@@ -209,7 +217,7 @@ async function run() {
     assert.deepEqual(await Promise.all([input,jpg].map(sha)),before);
     await open(saved);
     assert.equal(await page.getByLabel("1번 메모").inputValue(),"색상을 조정해 주세요.");
-    assert.equal(await page.getByLabel("1번 수정 대상").inputValue(),"왼쪽 카드 썸네일");
+    assert.equal(await page.locator("#notes input").count(),0);
     const scale=await can.evaluate(el=>({ratio:devicePixelRatio,pixels:el.width,display:el.getBoundingClientRect().width}));
     assert.ok(scale.ratio>=2&&Math.abs(scale.pixels-scale.display*scale.ratio)<=2,JSON.stringify(scale));
     const previewBefore=await can.evaluate(el=>el.toDataURL());
@@ -329,6 +337,7 @@ async function run() {
     multi.source={kind:"pptx",name:"가상 슬라이드.pptx"};
     const first=multi.screens[0];
     first.slide=1;
+    first.annotations[0].target="이전 저장본의 수정 대상";
     multi.screens.push({...structuredClone(first),id:"slide-2",slide:2,label:"슬라이드 2",annotations:[],nextNumber:1});
     const legacy=path.join(temp,"slides.afreview");
     await fs.writeFile(legacy,JSON.stringify(multi));
@@ -337,6 +346,7 @@ async function run() {
     await page.getByLabel("1번 메모").fill("두 번째 화면");
     const result=(await save()).project;
     assert.equal(result.screens[0].annotations.length,1);
+    assert.equal(result.screens[0].annotations[0].target,"이전 저장본의 수정 대상");
     assert.equal(result.screens[1].annotations[0].memo,"두 번째 화면");
     assert.equal(result.activeId,"slide-2");
     assert.deepEqual(pageErrors,[]);

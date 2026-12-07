@@ -427,6 +427,10 @@ aside {
   font-size: 14px;
 }
 .card {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px;
@@ -436,13 +440,6 @@ aside {
   border-color: #75a68b;
   background: #f5f9f4;
 }
-.cardHead {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 650;
-  font-size: 13px;
-}
 .badge {
   display: grid;
   place-items: center;
@@ -450,20 +447,23 @@ aside {
   color: white;
   border-radius: 99px;
   font: 700 12px system-ui;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 3px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
 }
 .card button {
   font-size: 12px;
   padding: 4px 6px;
 }
 .card textarea {
+  min-width: 0;
   width: 100%;
   display: block;
   resize: vertical;
-  min-height: 52px;
-  margin-top: 9px;
+  min-height: 58px;
+  margin: 0;
   line-height: 1.5;
   font-size: 14px;
 }
@@ -544,13 +544,3 @@ aside {
 .save-destination span { flex: 1; overflow-wrap: anywhere; }
 .save-actions { justify-content: flex-end; }
 #saveError { color: #9d251e; }
-
-.note-target {
-  width: 100%;
-  box-sizing: border-box;
-  margin-bottom: 6px;
-  padding: 7px 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font: inherit;
-}

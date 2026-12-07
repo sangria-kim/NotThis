@@ -175,7 +175,7 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
     assert.match(handoff,/수정 대상: 왼쪽 카드 썸네일/);
     assert.match(handoff,/위치: 점 \(x=64, y=360\)/);
     assert.match(handoff,/변경 요청: 왼쪽/);
-    assert.match(handoff,/번호 표시 이미지와 위치 참고/);
+    assert.equal((handoff.match(/수정 대상:/g) || []).length, 1);
     assert.equal(saved.screens[0].annotations[0].target,s.annotations[0].target);
     await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}]));
     assert.equal((await fs.readdir(dir)).length,2);
