@@ -15,6 +15,7 @@
   let gesture = null,
     loadKey = 0,
     toastTimer = null;
+  let spaceHeld = false, pan = null, wheelDelta = 0;
   const screen = () => project?.screens.find((s) => s.id === project.activeId);
   function notify(msg, duration = 4500) {
     clearTimeout(toastTimer);
@@ -34,6 +35,7 @@
   async function action(msg, fn) {
     if (waiting) return;
     waiting = true;
+    resetHand();
     $("busyText").textContent = msg;
     $("busy").hidden = false;
     for (const el of document.querySelectorAll("header,main")) el.inert = true;
@@ -67,8 +69,8 @@
     const s = screen();
     if (!s || mode === "home") return;
     const fit = Math.min(
-      (viewport.clientWidth - 36) / s.width,
-      (viewport.clientHeight - 36) / s.height,
+      (viewport.offsetWidth - 36) / s.width,
+      (viewport.offsetHeight - 36) / s.height,
     );
     const ratio = Math.max(0.001, fit) * zoom;
     const width=Math.max(1,s.width*ratio),height=Math.max(1,s.height*ratio);
@@ -81,7 +83,88 @@
     paint();
   }
   new ResizeObserver(layout).observe(viewport);
-  $("zoom").oninput = (e) => { zoom = Number(e.target.value); layout(); };
+  const zoomControl = $("zoom");
+  function setZoom(next, x, y) {
+    const bounded = Math.min(Number(zoomControl.max), Math.max(Number(zoomControl.min), next));
+    if (zoom === bounded || !image) return;
+    const before = canvas.getBoundingClientRect();
+    const u = draw.clamp((x - before.left) / before.width, 0, 1);
+    const v = draw.clamp((y - before.top) / before.height, 0, 1);
+    const anchorX = before.left + u * before.width;
+    const anchorY = before.top + v * before.height;
+    zoom = bounded;
+    zoomControl.value = String(zoom);
+    layout();
+    const after = canvas.getBoundingClientRect();
+    viewport.scrollLeft += after.left + u * after.width - anchorX;
+    viewport.scrollTop += after.top + v * after.height - anchorY;
+  }
+  zoomControl.oninput = () => {
+    const r = viewport.getBoundingClientRect();
+    setZoom(Number(zoomControl.value), r.left + viewport.clientWidth / 2, r.top + viewport.clientHeight / 2);
+    wheelDelta = 0;
+  };
+  viewport.addEventListener("wheel", (e) => {
+    if (mode !== "edit" || waiting || !image || !e.deltaY) return;
+    e.preventDefault();
+    if (gesture || pan) return;
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewport.clientHeight : 1);
+    if (Math.sign(delta) !== Math.sign(wheelDelta)) wheelDelta = 0;
+    wheelDelta += delta;
+    const ticks = Math.trunc(wheelDelta / 40);
+    if (!ticks) return;
+    wheelDelta %= 40;
+    setZoom(Math.round((zoom - Math.max(-4, Math.min(4, ticks)) / 10) * 10) / 10, e.clientX, e.clientY);
+  }, {passive:false});
+  function syncHand() {
+    viewport.classList.toggle("hand", spaceHeld);
+    viewport.classList.toggle("panning", !!pan);
+  }
+  function endPan(event) {
+    if (!pan || (event && event.pointerId !== pan.pointer)) return;
+    const {pointer} = pan;
+    pan = null;
+    if (viewport.hasPointerCapture(pointer)) viewport.releasePointerCapture(pointer);
+    syncHand();
+  }
+  function resetHand() {
+    spaceHeld = false;
+    endPan();
+    syncHand();
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
+      || e.defaultPrevented || $("saveDialog").open || mode !== "edit" || waiting || !image || gesture
+      || (e.target instanceof Element && (e.target.isContentEditable ||
+        e.target.closest("input,textarea,select,button,a,[role=button]")))) return;
+    e.preventDefault();
+    spaceHeld = true;
+    syncHand();
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code !== "Space" || !spaceHeld) return;
+    e.preventDefault();
+    resetHand();
+  });
+  window.addEventListener("blur", resetHand);
+  viewport.addEventListener("pointerdown", (e) => {
+    if (!spaceHeld || e.button !== 0 || waiting || !image) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (pan || gesture) return;
+    pan = {pointer:e.pointerId, x:e.clientX, y:e.clientY, left:viewport.scrollLeft, top:viewport.scrollTop};
+    canvas.focus({preventScroll:true});
+    viewport.setPointerCapture(e.pointerId);
+    syncHand();
+  }, true);
+  viewport.addEventListener("pointermove", (e) => {
+    if (pan?.pointer !== e.pointerId) return;
+    viewport.scrollLeft = pan.left + pan.x - e.clientX;
+    viewport.scrollTop = pan.top + pan.y - e.clientY;
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    viewport.addEventListener(name, endPan);
+  }
   function paint() {
     if (!image || mode === "home") return;
     const s = screen();
@@ -104,6 +187,10 @@
     image = nextImage;
     selected = null;
     gesture = null;
+    resetHand();
+    wheelDelta = 0;
+    canvas.classList.remove("over-badge");
+    viewport.scrollTo(0, 0);
     zoom = 1;
     $("zoom").value = "1";
     $("dims").textContent = s.width + " × " + s.height + " px";
@@ -141,6 +228,7 @@
     $("screenPicker").hidden = p.screens.length === 1;
     show("edit");
     await showScreen();
+    requestAnimationFrame(() => { if (!waiting) canvas.focus({preventScroll:true}); });
   }
   async function open(file) {
     if (!file) return;
@@ -285,14 +373,14 @@
       {x:Math.max(start.x,end.x),y:Math.max(start.y,end.y)}];
   }
   canvas.onpointerdown = (e) => {
-    if (mode !== "edit" || waiting || !image || e.button !== 0 || gesture) return;
+    if (mode !== "edit" || waiting || !image || e.button !== 0 || gesture || spaceHeld || pan) return;
     const hit = badgeAt(e);
     gesture = { pointer:e.pointerId, start:pos(e), clientX:e.clientX, clientY:e.clientY, original:hit, draft:hit, replace:!!hit };
     canvas.setPointerCapture(e.pointerId);
     if (hit) markSelected(hit.id);
   };
   canvas.onpointermove = (e) => {
-    canvas.style.cursor = (gesture?.original || badgeAt(e)) ? "move" : "crosshair";
+    canvas.classList.toggle("over-badge", !!(gesture?.original || badgeAt(e)));
     if (!gesture || gesture.pointer !== e.pointerId) return;
     const p=pos(e),g=gesture;
     if(g.original)g.draft=moved(e,g)?draw.translate(g.original,p.x-g.start.x,p.y-g.start.y):g.original;
@@ -322,7 +410,7 @@
   };
   canvas.oncontextmenu = (e) => {
     e.preventDefault();
-    if(mode==="edit"&&!waiting&&!gesture&&image){const hit=badgeAt(e);if(hit)remove(hit.id);}
+    if(mode==="edit"&&!waiting&&!gesture&&!spaceHeld&&!pan&&image){const hit=badgeAt(e);if(hit)remove(hit.id);}
   };
   canvas.onkeydown = (e) => {
     if(mode==="edit"&&selected&&(e.key==="Delete"||e.key==="Backspace")){e.preventDefault();remove(selected);}
