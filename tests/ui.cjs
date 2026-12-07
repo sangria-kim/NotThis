@@ -163,14 +163,20 @@ async function run() {
     const zoomState = () => viewport.evaluate(el => ({x:el.scrollLeft,y:el.scrollTop}));
     const center = () => at(.5,.5);
     await page.mouse.move(sample.x,sample.y);
+    await page.keyboard.down("Control");
     for (const target of ["1.3","1.6","1.9"]) {
       await page.mouse.wheel(0,-120);
       await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
     }
+    await page.keyboard.up("Control");
     const enlarged = await center();
     assert.ok(Math.abs(enlarged.x-sample.x)<4&&Math.abs(enlarged.y-sample.y)<4,"Wheel zoom must keep the cursor over the same image point.");
     const beforePan = await zoomState();
     assert.ok(beforePan.x>0&&beforePan.y>0,"At this zoom both axes must be scrollable.");
+    await page.mouse.wheel(0,80);
+    await page.waitForFunction(y=>document.getElementById("viewport").scrollTop>y,beforePan.y);
+    assert.equal(await zoom.inputValue(),"1.9","Plain wheel must scroll without changing scale.");
+    await viewport.evaluate((el,p)=>el.scrollTo(p.x,p.y),beforePan);
     await can.focus();
     await page.keyboard.down("Space");
     assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
@@ -185,17 +191,19 @@ async function run() {
     assert.deepEqual(await zoomState(),panned,"Releasing Space ends the pan immediately.");
     assert.equal(await button("count").textContent(),"0");
     assert.equal(await button("stateLabel").textContent(),"");
+    await page.keyboard.down("Control");
     for(const target of ["1.6","1.3","1"]){
       await page.mouse.wheel(0,120);
       await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
     }
+    await page.keyboard.up("Control");
     assert.equal(await zoom.inputValue(),"1");
     await click(.23,.3);
     const firstMemo = page.getByLabel("1번 메모");
     await firstMemo.press("Space");
     assert.equal(await firstMemo.inputValue()," ","Space must still enter text inside a memo.");
     assert.notEqual(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
-    console.log("PASS 커서 기준 휠 확대·축소, 스페이스 드래그 이동·해제, 메모 키 입력");
+    console.log("PASS 일반 휠 스크롤, Ctrl+휠 커서 기준 확대·축소, 스페이스 드래그, 메모 입력");
     assert.equal(await page.locator("#notes input").count(),0);
     const aNote=page.locator("#notes .card").first();
     assert.equal(await aNote.locator("textarea").count(),1);
