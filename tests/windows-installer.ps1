@@ -16,7 +16,7 @@ Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination
 $manifest = Join-Path $root 'remove.nsh'
 Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\NotThis.exe"'
 $installer = Join-Path $root 'NotThis-path-fixture-installer.exe'
-& $nsis /WX /V2 /INPUTCHARSET UTF8 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
+& $nsis /WX /V2 /INPUTCHARSET UTF8 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" "/DAPP_ICON=$(Join-Path $repo 'desktop/assets/notthis.ico')" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
 
 function Install-Test([string]$Path, [int]$Expected) {

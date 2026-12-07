@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'scripts/windows-icon.cjs'
       - 'renderer/**'
       - 'tests/**'
       - 'package.json'
@@ -20,4 +21,11 @@ jobs:
           node-version: '24'
       - run: npm install --no-package-lock
       - run: npm test
-      - run: npm run test:ui
+      - name: Test Windows executable with the NotThis icon
+        shell: pwsh
+        run: |
+          $original = Join-Path (Get-Location) 'node_modules/electron/dist/electron.exe'
+          $env:ELECTRON_EXECUTABLE = Join-Path (Split-Path $original) 'NotThis.exe'
+          node scripts/windows-icon.cjs $original $env:ELECTRON_EXECUTABLE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:ui

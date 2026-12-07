@@ -49,6 +49,8 @@ let main,
   preview,
   dirty = false;
 const renderer = path.resolve(__dirname, "../renderer");
+const windowsIcon = process.platform === "win32"
+  ? path.join(__dirname, "assets", "notthis.ico") : undefined;
 const prefs = {
   preload: path.join(__dirname, "preload.js"),
   sandbox: true,
@@ -124,6 +126,7 @@ async function openHTML(file) {
   ses.protocol.handle("af-local", (req) => serve(root, req));
   const win = new BrowserWindow({
     parent: main,
+    icon: windowsIcon,
     modal: true,
     width: 1000,
     height: 760,
@@ -382,7 +385,8 @@ app.whenReady().then(async () => {
     height: 840,
     minWidth: 840,
     minHeight: 570,
-    backgroundColor: "#f5f7f5",
+    backgroundColor: "#f7f7ff",
+    icon: windowsIcon,
     webPreferences: prefs,
     show: false,
     title: "이거 아니야",
