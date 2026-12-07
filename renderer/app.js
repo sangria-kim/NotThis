@@ -105,6 +105,10 @@
     wheelDelta = 0;
   };
   viewport.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) {
+      wheelDelta = 0;
+      return; // Let the viewport handle normal vertical and horizontal scrolling.
+    }
     if (mode !== "edit" || waiting || !image || !e.deltaY) return;
     e.preventDefault();
     if (gesture || pan) return;
@@ -142,11 +146,15 @@
     syncHand();
   });
   window.addEventListener("keyup", (e) => {
+    if (e.key === "Control") wheelDelta = 0;
     if (e.code !== "Space" || !spaceHeld) return;
     e.preventDefault();
     resetHand();
   });
-  window.addEventListener("blur", resetHand);
+  window.addEventListener("blur", () => {
+    wheelDelta = 0;
+    resetHand();
+  });
   viewport.addEventListener("pointerdown", (e) => {
     if (!spaceHeld || e.button !== 0 || waiting || !image) return;
     e.preventDefault();
