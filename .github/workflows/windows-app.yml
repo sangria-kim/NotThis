@@ -24,7 +24,11 @@ jobs:
       - name: Test Windows executable with the NotThis icon
         shell: pwsh
         run: |
-          $original = Join-Path (Get-Location) 'node_modules/electron/dist/electron.exe'
+          # The npm package downloads Electron on first use.
+          $original = node -p "require('electron')" | Select-Object -Last 1
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $original)) {
+            throw 'Could not resolve the Electron executable.'
+          }
           $env:ELECTRON_EXECUTABLE = Join-Path (Split-Path $original) 'NotThis.exe'
           node scripts/windows-icon.cjs $original $env:ELECTRON_EXECUTABLE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
