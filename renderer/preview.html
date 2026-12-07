@@ -11,9 +11,19 @@
   </head>
   <body>
     <div>
-      <b>HTML 미리보기</b><span>스크롤하거나 창 크기를 조절해 주세요.</span>
+      <b>HTML 미리보기</b>
     </div>
-    <button id="capture">현재 화면 캡처</button>
+    <div class="actions">
+      <div class="zoom" role="group" aria-label="HTML 확대·축소">
+        <button id="zoomOut" type="button" aria-label="축소">−</button>
+        <button id="zoomReset" type="button" aria-label="배율 100%로 초기화"><span id="zoomValue" aria-live="polite">100%</span></button>
+        <button id="zoomIn" type="button" aria-label="확대">+</button>
+      </div>
+      <div class="captures" role="group" aria-label="HTML 캡처 범위">
+        <button id="capture" type="button">현재 화면 캡처</button>
+        <button id="captureFull" type="button">전체 화면 캡처</button>
+      </div>
+    </div>
     <script src="preview.js"></script>
   </body>
 </html>

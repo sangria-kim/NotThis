@@ -153,7 +153,7 @@ async function openHTML(file) {
   };
   layout();
   win.on("resize", layout);
-  const current = { win, view, file };
+  const current = { win, view, file, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false };
   preview = current;
   win.once("closed", () => {
     if (preview === current) preview = null;
@@ -175,23 +175,76 @@ async function openHTML(file) {
     throw err;
   }
 }
-async function captureHTML() {
-  check(preview, "HTML 미리보기를 먼저 열어 주세요.");
-  const { view, file, win } = preview;
+const HTML_ZOOM = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function zoomHTML(direction) {
+  check(preview && !preview.capturing, "캡처가 끝날 때까지 기다려 주세요.");
+  check([-1, 0, 1].includes(direction), "배율 변경 요청이 올바르지 않습니다.");
+  const { view } = preview;
+  const index = direction === 0 ? HTML_ZOOM.indexOf(1)
+    : Math.min(HTML_ZOOM.length - 1, Math.max(0, preview.zoomIndex + direction));
+  view.webContents.setZoomFactor(HTML_ZOOM[index]);
+  preview.zoomIndex = index;
+  return HTML_ZOOM[index];
+}
+async function captureFullPage(wc, pixelRatio) {
+  const cdp = wc.debugger;
+  check(!cdp.isAttached(), "다른 캡처가 끝난 뒤 다시 시도해 주세요.");
+  cdp.attach("1.3");
+  try {
+    const { cssContentSize: rect } = await cdp.sendCommand("Page.getLayoutMetrics");
+    check(rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
+      && rect.width > 0 && rect.height > 0, "전체 화면 크기를 확인할 수 없습니다.");
+    const capture = { x: rect.x, y: rect.y, width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+    const { width, height } = capture;
+    check(width <= 100000 && height <= 100000, "페이지가 너무 큽니다. 현재 화면 캡처를 이용해 주세요.");
+    // Keep large pages within the same pixel budget as other saved snapshots.
+    const outputScale = Math.min(1, 16000 / width, 16000 / height, Math.sqrt(31000000 / (width * height)));
+    const { data } = await cdp.sendCommand("Page.captureScreenshot", {
+      format: "png", fromSurface: true, captureBeyondViewport: true,
+      clip: { ...capture, scale: outputScale / Math.max(1, pixelRatio || 1) },
+    });
+    return { bytes: Buffer.from(data, "base64"), capture };
+  } finally {
+    if (!wc.isDestroyed() && cdp.isAttached()) cdp.detach();
+  }
+}
+async function captureHTML(scope) {
+  const current = preview;
+  check(current, "HTML 미리보기를 먼저 열어 주세요.");
+  check(["visible", "full"].includes(scope), "캡처 범위가 올바르지 않습니다.");
+  check(!current.capturing, "캡처가 끝날 때까지 기다려 주세요.");
+  current.capturing = true;
+  const { view, file, win } = current;
   const wc = view.webContents;
-  const capture = await wc.executeJavaScriptInIsolatedWorld(1001, [
-    {
-      code: "({x:window.scrollX,y:window.scrollY,width:innerWidth,height:innerHeight})",
-    },
-  ]);
-  const snap = await wc.capturePage();
-  check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
-  const s = screenFor(snap.toPNG(), "현재 화면");
-  s.capture = capture;
-  const p = newProject(file, "html", [s]);
-  main.webContents.send("captured", commitProject(p));
-  win.destroy();
-  return true;
+  try {
+    const { pixelRatio, ...visible } = await wc.executeJavaScriptInIsolatedWorld(1001, [{
+      code: "({x:window.scrollX,y:window.scrollY,width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio})",
+    }]);
+    let bytes, capture;
+    const full = scope === "full";
+    if (full) {
+      try {
+        ({ bytes, capture } = await captureFullPage(wc, pixelRatio));
+      } catch (err) {
+        if (/[가-힣]/.test(err.message)) throw err;
+        throw new Error("전체 화면을 캡처할 수 없습니다. 현재 화면 캡처를 이용해 주세요.");
+      }
+    } else {
+      const snap = await wc.capturePage();
+      check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
+      bytes = snap.toPNG();
+      capture = visible;
+    }
+    check(preview === current && !win.isDestroyed(), "미리보기 창이 닫혔습니다.");
+    const screen = screenFor(bytes, full ? "전체 화면" : "현재 화면");
+    screen.capture = capture;
+    const project = newProject(file, "html", [screen]);
+    main.webContents.send("captured", commitProject(project));
+    win.destroy();
+    return true;
+  } finally {
+    current.capturing = false;
+  }
 }
 function safeError(err) {
   if (err.code === "ENOENT")
@@ -278,6 +331,7 @@ handle("open", async (input) => {
   return commitProject(newProject(file, "image", [screenFor(bytes, name)]));
 });
 handle("capture", captureHTML, true);
+handle("previewZoom", zoomHTML, true);
 let saveParent=null, writing=false;
 handle("saveDefaults", async () => {
   check(!writing,"저장이 끝날 때까지 기다려 주세요.");

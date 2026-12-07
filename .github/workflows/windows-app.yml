@@ -1,0 +1,23 @@
+name: Windows app
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'renderer/**'
+      - 'tests/**'
+      - 'package.json'
+      - '.github/workflows/windows-app.yml'
+permissions:
+  contents: read
+jobs:
+  desktop-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-package-lock
+      - run: npm test
+      - run: npm run test:ui

@@ -14,17 +14,27 @@ body {
     sans-serif;
   background: #f4f9f7;
 }
-span {
-  margin-left: 14px;
-  color: #45605f;
-  font-size: 13px;
+.actions, .zoom, .captures {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
+.actions { gap: 12px; }
+.zoom button {
+  min-width: 32px;
+  padding-inline: 7px;
+  color: #152f33;
+  background: #e3efeb;
+}
+#zoomReset { min-width: 54px; font-variant-numeric: tabular-nums; }
+button:disabled { opacity: .55; cursor: wait; }
 button {
   font: inherit;
   border: 0;
   background: #006e60;
   color: #fff;
   border-radius: 7px;
-  padding: 8px 15px;
+  padding: 8px 10px;
+  white-space: nowrap;
   cursor: pointer;
 }
