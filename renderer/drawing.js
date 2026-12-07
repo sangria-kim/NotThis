@@ -1,6 +1,8 @@
 "use strict";
 window.drawing = (() => {
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const palette = getComputedStyle(document.documentElement);
+  const color = (name) => palette.getPropertyValue(name).trim();
   const anchor = (a) => (a.type === "pin" ? a.point : a.points[0]);
   function geometry(a, w, h, display) {
     const p = anchor(a),
@@ -12,7 +14,7 @@ window.drawing = (() => {
     const ry = Math.min(h / 2, r);
     return {
       x: clamp(p.x * w, rx, w - rx),
-      y: clamp(p.y * h, ry, h - ry),
+      y: clamp(a.type === "region" ? p.y * h - ry - 4 : p.y * h, ry, h - ry),
       rx,
       ry,
     };
@@ -22,11 +24,11 @@ window.drawing = (() => {
     const [a,b]=points;
     const box=[a.x*w,a.y*h,(b.x-a.x)*w,(b.y-a.y)*h];
     c.save();
-    c.fillStyle=draft?"rgba(4,103,77,.14)":"rgba(178,39,30,.08)";
+    c.fillStyle=draft?"rgba(56,72,199,.14)":"rgba(89,59,183,.08)";
     c.fillRect(...box);
     if(draft)c.setLineDash([5,4]);
     c.lineWidth=line+2;c.strokeStyle="#fff";c.strokeRect(...box);
-    c.lineWidth=line;c.strokeStyle=draft?"#04674d":"#a52720";c.strokeRect(...box);
+    c.lineWidth=line;c.strokeStyle=draft?color("--blue"):color("--annotation-fill");c.strokeRect(...box);
     c.restore();
   }
   function paint(canvas, img, annotations, selected = null, view = null) {
@@ -48,7 +50,7 @@ window.drawing = (() => {
         c.strokeStyle = "white";
         c.lineWidth = line + 2;
         c.stroke();
-        c.strokeStyle = "#bd3823";
+        c.strokeStyle = color("--annotation-fill");
         c.lineWidth = line;
         c.stroke();
       }
@@ -56,12 +58,12 @@ window.drawing = (() => {
       const b = geometry(a, w, h, !!view);
       c.beginPath();
       c.ellipse(b.x, b.y, b.rx * 0.91, b.ry * 0.91, 0, 0, Math.PI * 2);
-      c.fillStyle="#91261c";
+      c.fillStyle=color("--badge-fill");
       c.fill();
-      c.strokeStyle = "white";
+      c.strokeStyle = color("--badge-rim");
       c.lineWidth = Math.max(1, b.ry * 0.12);
       c.stroke();
-      c.fillStyle = "white";
+      c.fillStyle = color("--badge-ink");
       c.textAlign = "center";
       c.textBaseline = "middle";
       c.font = "700 " + Math.max(4,b.ry*(view?1:1.05)) + "px 'Segoe UI', Arial, sans-serif";
@@ -70,7 +72,7 @@ window.drawing = (() => {
         c.beginPath();
         c.ellipse(b.x, b.y, b.rx + 2, b.ry + 2, 0, 0, Math.PI * 2);
         c.lineWidth = Math.max(1, b.ry * 0.12);
-        c.strokeStyle = "#04674d";
+        c.strokeStyle = color("--violet");
         c.stroke();
       }
     }

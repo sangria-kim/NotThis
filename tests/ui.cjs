@@ -264,7 +264,8 @@ async function run() {
     assert.equal(await page.getByLabel("3번 메모").count(),0);
     await page.mouse.up();
     await page.getByLabel("3번 메모").fill("이 영역 확인");
-    await drag(.56,.52,.61,.58);
+    const regionShift = 20/(await can.boundingBox()).height;
+    await drag(.56,.52-regionShift,.61,.58-regionShift);
     const areaSave=await save("영역 메모");
     const area=areaSave.project.screens[0].annotations.find(a=>a.number===3);
     assert.equal(area.type,"region"); assert.equal(area.memo,"이 영역 확인");
@@ -280,9 +281,32 @@ async function run() {
       return changed;
     },{input,a:path.join(areaSave.dir,"screen-001.png"),b:area.points});
     assert.ok(outlineInk>50);
+    const exportedBadge = await app.evaluate(({nativeImage},{file,point})=>{
+      const image=nativeImage.createFromPath(file), {width,height}=image.getSize();
+      const radius=Math.max(12,Math.min(38,Math.round(Math.min(width,height)*.025)));
+      const x=Math.round(point.x*width-radius*.55), y=Math.round(point.y*height-radius*.55-4);
+      const offset=(y*width+x)*4;
+      return [...image.toBitmap().subarray(offset,offset+3)].reverse();
+    },{file:path.join(areaSave.dir,"screen-001.png"),point:area.points[0]});
+    assert.ok([212,71,47].every((value,i)=>Math.abs(value-exportedBadge[i])<=8),"The saved image contains the same top-left coral badge.");
+    const badgeTheme = await page.evaluate(({points}) => {
+      const can=document.getElementById("canvas"), head=document.querySelector(".panel-head");
+      const palette=getComputedStyle(document.documentElement);
+      const ratioX=can.width/can.getBoundingClientRect().width, ratioY=can.height/can.getBoundingClientRect().height;
+      const ctx=can.getContext("2d");
+      const badgePixel=[...ctx.getImageData(Math.round(points[0].x*can.width-8*ratioX),Math.round(points[0].y*can.height-12*ratioY),1,1).data];
+      return {badgePixel, badgeCss:getComputedStyle(document.querySelector("#notes .card .badge")).backgroundColor,
+        gradient:getComputedStyle(document.getElementById("save")).backgroundImage,
+        blue:palette.getPropertyValue("--blue").trim(), text:getComputedStyle(head).color};
+    },area);
+    assert.deepEqual(badgeTheme.badgePixel,[212,71,47,255],"The mark near the top-left uses a coral badge.");
+    assert.equal(badgeTheme.badgeCss,"rgb(212, 71, 47)");
+    assert.match(badgeTheme.gradient,/linear-gradient/);
+    assert.equal(badgeTheme.blue,"#3848c7");
+    console.log("PASS 블루·보라 테마, 선택 영역 왼쪽 위 번호 배지 색·이동·저장");
     await open(areaSave.file);
     assert.equal(await page.getByLabel("3번 메모").inputValue(),"이 영역 확인");
-    const areaBadge=await at(.61,.58);
+    const areaBadge=await at(.61,.58-regionShift);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
     assert.equal(await page.getByLabel("3번 메모").count(),0);
     await open(path.join(dir,"sample.pptx"));

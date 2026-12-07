@@ -2,11 +2,6 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #202c29;
-  --muted: #5c6c64;
-  --line: #d7dfd8;
-  --green: #17684f;
-  --pale: #eef4ee;
   font:
     15px -apple-system,
     BlinkMacSystemFont,
@@ -14,7 +9,7 @@
     "Apple SD Gothic Neo",
     sans-serif;
   color: var(--ink);
-  background: #f5f7f3;
+  background: var(--surface);
 }
 body {
   margin: 0;
@@ -29,29 +24,29 @@ button {
   cursor: pointer;
   color: var(--ink);
   background: white;
-  border: 1px solid #c8d3ca;
+  border: 1px solid var(--control-line);
   border-radius: 7px;
   padding: 8px 13px;
   font-weight: 600;
 }
 button:hover {
-  background: #edf3ed;
+  background: var(--pale);
 }
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 canvas:focus-visible {
-  outline: 3px solid #80ac93;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 button.primary {
-  background: var(--green);
+  background: var(--accent-gradient);
   color: white;
-  border-color: var(--green);
+  border-color: var(--blue);
 }
 button.primary:hover {
-  background: #0d503e;
+  background: var(--accent-hover);
 }
 button:disabled {
   opacity: 0.5;
@@ -85,7 +80,7 @@ button:disabled {
 .brandmark {
   display: grid;
   place-items: center;
-  background: var(--green);
+  background: var(--blue);
   color: white;
   width: 33px;
   height: 33px;
@@ -116,7 +111,7 @@ button:disabled {
 .eyebrow {
   font-size: 12px;
   font-weight: 700;
-  color: var(--green);
+  color: var(--blue);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -125,7 +120,7 @@ button:disabled {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #6c9778;
+  background: var(--violet);
 }
 .welcome h1 {
   font-size: clamp(32px, 4vw, 54px);
@@ -153,12 +148,12 @@ button:disabled {
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  border: 1.5px dashed #9ab6a1;
+  border: 1.5px dashed var(--focus);
   border-radius: 16px;
-  background: #e9f0e7;
+  background: linear-gradient(130deg, #eef1ff, #f2ebff);
 }
 .drop.over {
-  outline: 4px solid #80a58c;
+  outline: 4px solid var(--focus);
 }
 .drop h2 {
   font-size: 22px;
@@ -180,15 +175,15 @@ button:disabled {
   position: absolute;
   width: 49px;
   height: 58px;
-  background: #fbfdf9;
-  border: 2px solid #377257;
+  background: var(--surface);
+  border: 2px solid var(--blue);
   border-radius: 5px;
 }
 .paper-icon .back {
   left: 8px;
   top: 8px;
   transform: rotate(-13deg);
-  background: #bad3b5;
+  background: #cbd3fb;
 }
 .paper-icon .front {
   left: 21px;
@@ -198,7 +193,7 @@ button:disabled {
 }
 .front i {
   display: block;
-  background: #98b299;
+  background: #a6afe6;
   height: 3px;
   margin-bottom: 7px;
 }
@@ -207,9 +202,9 @@ button:disabled {
 }
 .paper-icon b {
   position: absolute;
-  left: 49px;
+  left: 2px;
   top: 0;
-  background: #d75935;
+  background: var(--badge-fill);
   color: white;
   border: 2px solid #fff;
   border-radius: 100%;
@@ -249,7 +244,7 @@ h2 {
 .entries input,
 select,
 textarea {
-  border: 1px solid #bdcbbf;
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   padding: 9px;
   background: #fff;
@@ -355,10 +350,11 @@ aside {
   overflow: auto;
   min-height: 0;
   flex: 1;
-  background-color: #e5eae4;
-  background-image: radial-gradient(#bfcabe 1px, transparent 1px);
+  background-color: var(--canvas-surface);
+  background-image: radial-gradient(var(--canvas-grid) 1px, transparent 1px);
   background-size: 13px 13px;
 }
+input[type="range"] { accent-color: var(--violet); }
 #sheet {
   display: flex;
   align-items: center;
@@ -370,7 +366,7 @@ aside {
 }
 canvas {
   display: block;
-  box-shadow: 0 2px 12px #203b2a22;
+  box-shadow: 0 2px 12px #25285526;
   touch-action: none;
   background: repeating-conic-gradient(#f1f2f0 0% 25%, white 0% 50%) 0 0 / 14px
     14px;
@@ -426,14 +422,15 @@ aside {
   margin-bottom: 9px;
 }
 .card.active {
-  border-color: #75a68b;
-  background: #f5f9f4;
+  border-color: var(--focus);
+  background: var(--tint);
 }
 .badge {
   display: grid;
   place-items: center;
-  background: #b94125;
-  color: white;
+  background: var(--badge-fill);
+  color: var(--badge-ink);
+  border: 2px solid var(--badge-rim);
   border-radius: 99px;
   font: 700 12px system-ui;
   min-width: 26px;
@@ -459,14 +456,14 @@ aside {
 .overlay {
   position: fixed;
   inset: 0;
-  background: #fafcf8a8;
+  background: #f4f4ffa8;
   display: grid;
   place-items: center;
 }
 .overlay > div,
 #toast {
   padding: 13px 18px;
-  background: #213d31;
+  background: var(--dark);
   color: white;
   border-radius: 9px;
 }
@@ -474,7 +471,7 @@ aside {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid #83ac96;
+  border: 2px solid #a8a2e8;
   border-top-color: #fff;
   border-radius: 50%;
   margin-right: 10px;
@@ -525,11 +522,11 @@ aside {
   width: min(490px, 85vw); border: 1px solid var(--line); border-radius: 12px;
   padding: 22px; color: inherit;
 }
-#saveDialog::backdrop { background: rgba(20,30,27,.45); }
+#saveDialog::backdrop { background: rgba(34,30,70,.45); }
 #saveForm { display: grid; gap: 10px; }
 #saveTitle, #saveError, .save-destination { margin: 0; }
 #saveName { padding: 8px; font: inherit; }
 .save-destination, .save-actions { display: flex; gap: 10px; align-items: center; }
 .save-destination span { flex: 1; overflow-wrap: anywhere; }
 .save-actions { justify-content: flex-end; }
-#saveError { color: #9d251e; }
+#saveError { color: var(--error); }
