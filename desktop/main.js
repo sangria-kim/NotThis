@@ -6,6 +6,7 @@ const {
   ipcMain,
   dialog,
   nativeImage,
+  shell,
   clipboard,
   protocol,
   session,
@@ -28,6 +29,7 @@ const {
 const { serve } = require("./local-html");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
+const { ID, windowIconPng, updateStartMenuLink } = require("./windows-shell");
 // Keep the existing installed app's settings and caches during the package rename.
 if(process.platform==="win32"&&app.isPackaged){
   const profile=path.join(app.getPath("appData"),"artifact-feedback");
@@ -49,8 +51,8 @@ let main,
   preview,
   dirty = false;
 const renderer = path.resolve(__dirname, "../renderer");
-const windowsIcon = process.platform === "win32"
-  ? path.join(__dirname, "assets", "notthis.ico") : undefined;
+let windowsIcon;
+if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(ID);
 const prefs = {
   preload: path.join(__dirname, "preload.js"),
   sandbox: true,
@@ -136,6 +138,7 @@ async function openHTML(file) {
     webPreferences: prefs,
     autoHideMenuBar: true,
   });
+  if (windowsIcon && !windowsIcon.isEmpty()) win.setIcon(windowsIcon);
   lockContents(win.webContents);
   const view = new WebContentsView({
     webPreferences: {
@@ -372,6 +375,10 @@ ipcMain.on("dirty", (e, v) => {
   if (e.sender === main?.webContents) dirty = !!v;
 });
 app.whenReady().then(async () => {
+  if (process.platform === "win32") {
+    windowsIcon = nativeImage.createFromBuffer(windowIconPng());
+    if (app.isPackaged) updateStartMenuLink(shell, app.getPath("appData"), process.execPath);
+  }
   restrictSession(
     session.defaultSession,
     (url) =>
@@ -405,6 +412,7 @@ app.whenReady().then(async () => {
     )
       e.preventDefault();
   });
+  if (windowsIcon && !windowsIcon.isEmpty()) main.setIcon(windowsIcon);
   await main.loadFile(path.join(renderer, "index.html"));
   main.show();
 });

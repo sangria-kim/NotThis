@@ -10,11 +10,12 @@ if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
 $payload = Join-Path $root 'payload'
 $null = New-Item -ItemType Directory -Path $payload
 Set-Content -LiteralPath (Join-Path $payload 'NotThis.exe') -Value 'test fixture only'
+Copy-Item -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico') -Destination (Join-Path $payload 'NotThis-Taskbar.ico')
 $samples = Join-Path $root 'samples-source'
 $null = New-Item -ItemType Directory -Path $samples
 Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination $samples
 $manifest = Join-Path $root 'remove.nsh'
-Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\NotThis.exe"'
+Set-Content -LiteralPath $manifest -Value @('Delete "$INSTDIR\NotThis.exe"', 'Delete "$INSTDIR\NotThis-Taskbar.ico"')
 $installer = Join-Path $root 'NotThis-path-fixture-installer.exe'
 & $nsis /WX /V2 /INPUTCHARSET UTF8 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" "/DAPP_ICON=$(Join-Path $repo 'desktop/assets/notthis.ico')" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
@@ -28,7 +29,22 @@ function Assert-Installed([string]$Path) {
     $displayName = (Get-ItemProperty -LiteralPath $reg -Name DisplayName).DisplayName
     if ($displayName -ne '이거 아니야') { throw "Wrong registered display name: $displayName" }
     $programs = [Environment]::GetFolderPath('Programs')
-    if (!(Test-Path -LiteralPath (Join-Path $programs '이거 아니야.lnk'))) { throw 'Missing renamed Start menu shortcut' }
+    $link = Join-Path $programs '이거 아니야.lnk'
+    if (!(Test-Path -LiteralPath $link)) { throw 'Missing renamed Start menu shortcut' }
+    $expectedIcon = Join-Path $Path 'NotThis-Taskbar.ico'
+    # Verify the Unicode icon path in the saved shell link, rather than resolving
+    # through WScript, which may ignore the icon when the fixture target is not a PE.
+    $bytes = [IO.File]::ReadAllBytes($link)
+    $flags = [BitConverter]::ToUInt32($bytes,20)
+    $hasIcon = ($flags -band 0x40) -ne 0
+    $iconIndex = [BitConverter]::ToInt32($bytes,56)
+    $words = [Text.Encoding]::Unicode.GetString($bytes)
+    $offsetWords = [Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1)
+    if (!$hasIcon -or $iconIndex -ne 0 -or (!$words.Contains($expectedIcon) -and !$offsetWords.Contains($expectedIcon))) {
+        throw "Shell link does not contain the installed icon path, flags=$flags index=$iconIndex link=$link expected=$expectedIcon"
+    }
+    if (!(Test-Path -LiteralPath $expectedIcon -PathType Leaf)) { throw 'Missing installed icon' }
+    if ((Get-FileHash -LiteralPath $expectedIcon).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico')).Hash) { throw 'Installed icon bytes differ' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'NotThis.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
     if ((Get-ItemProperty -LiteralPath $reg -Name InstallLocation).InstallLocation -ne $Path) { throw 'Wrong registered installation path' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'samples\sample.md') -PathType Leaf)) { throw "Missing samples at $Path" }

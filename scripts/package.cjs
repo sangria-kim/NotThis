@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { ICON_FILE } = require("../desktop/windows-shell");
 const { execFileSync } = require("node:child_process");
 const root = path.resolve(__dirname, "..");
 const archive = process.argv[2] || process.env.ELECTRON_WIN_ZIP;
@@ -34,6 +35,7 @@ try {
   const iconTool = path.join(__dirname, "windows-icon.cjs");
   execFileSync(process.execPath, [iconTool, electron, branded], {stdio:"inherit"});
   fs.rmSync(electron);
+  fs.copyFileSync(path.join(root, "desktop/assets/notthis.ico"), path.join(payload, ICON_FILE));
   fs.rmSync(path.join(payload, "resources", "default_app.asar"));
   const resources = path.join(payload, "resources", "app");
   fs.mkdirSync(resources);

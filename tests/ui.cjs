@@ -53,6 +53,14 @@ async function run() {
   try {
     const page = await app.firstWindow();
     assert.equal(await page.title(),"이거 아니야");
+    if (process.platform === "win32" && process.env.CI === "true") {
+      const hwnd = await app.evaluate(({BrowserWindow}) =>
+        BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE().toString());
+      require("node:child_process").execFileSync("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname,"windows-window-icon.ps1"), "-Handle", hwnd,
+      ], {stdio:"inherit",timeout:15000});
+      console.log("PASS Windows 창의 작은·큰 작업 표시줄 아이콘에서 왼쪽 위 배지 확인");
+    }
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));

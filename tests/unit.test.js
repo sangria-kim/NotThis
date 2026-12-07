@@ -226,3 +226,30 @@ test("영역 메모는 유효한 두 꼭짓점만 저장하며 이전 점·자�
     assert.throws(()=>validate(p),/주석 좌표/);
   }
 });
+
+
+test("작업 표시줄 아이콘 PNG와 시작 메뉴 바로가기 갱신 범위", () => {
+  const { ID, ICON_FILE, windowIconPng, updateStartMenuLink } = require("../desktop/windows-shell");
+  const png=windowIconPng();
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[256,256]);
+  assert.throws(()=>windowIconPng(Buffer.alloc(6)));
+  const appData=String.raw`C:\Users\Sample\AppData\Roaming`;
+  const exe=String.raw`C:\Local App\NotThis.exe`;
+  const expected=require("node:path").win32.join(String.raw`C:\Local App`,ICON_FILE);
+  const writes=[];
+  let shortcut={target:exe,icon:exe,iconIndex:0};
+  const shell={
+    readShortcutLink:()=>shortcut,
+    writeShortcutLink:(...args)=>{writes.push(args);return true;},
+  };
+  assert.ok(updateStartMenuLink(shell,appData,exe));
+  assert.equal(writes.length,1);
+  assert.match(writes[0][0],/Start Menu\\Programs\\이거 아니야\.lnk$/);
+  assert.equal(writes[0][1],"update");
+  assert.deepEqual(writes[0][2],{appUserModelId:ID,icon:expected,iconIndex:0});
+  shortcut={target:exe,appUserModelId:ID,icon:expected,iconIndex:0};
+  assert.ok(updateStartMenuLink(shell,appData,exe));
+  shortcut={target:String.raw`C:\Other App\NotThis.exe`};
+  assert.equal(updateStartMenuLink(shell,appData,exe),false);
+  assert.equal(writes.length,1);
+});
