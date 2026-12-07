@@ -1,6 +1,6 @@
 {
   "name": "notthis",
-  "version": "1.0.1-rc.14",
+  "version": "1.0.1-rc.15",
   "private": true,
   "description": "이거 아니야 (NotThis): AI에 화면 수정 요청을 전달하는 로컬 앱",
   "main": "desktop/main.js",
@@ -12,6 +12,8 @@
   },
   "devDependencies": {
     "electron": "45.0.0",
-    "playwright": "^1.58.0"
+    "pe-library": "2.0.3",
+    "playwright": "^1.58.0",
+    "resedit": "3.1.1"
   }
 }

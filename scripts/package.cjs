@@ -29,10 +29,11 @@ try {
     fs.readFileSync(path.join(payload, "version"), "utf8").trim() !== "45.0.0"
   )
     throw new Error("Electron 버전을 확인해 주세요.");
-  fs.renameSync(
-    path.join(payload, "electron.exe"),
-    path.join(payload, "NotThis.exe"),
-  );
+  const electron = path.join(payload, "electron.exe");
+  const branded = path.join(payload, "NotThis.exe");
+  const iconTool = path.join(__dirname, "windows-icon.cjs");
+  execFileSync(process.execPath, [iconTool, electron, branded], {stdio:"inherit"});
+  fs.rmSync(electron);
   fs.rmSync(path.join(payload, "resources", "default_app.asar"));
   const resources = path.join(payload, "resources", "app");
   fs.mkdirSync(resources);
@@ -70,6 +71,7 @@ try {
       "-INPUTCHARSET", "UTF8",
       "-DOUTPUT_EXE=" + installer,
       "-DAPP_VERSION=" + version,
+      "-DAPP_ICON=" + path.join(root, "desktop/assets/notthis.ico"),
       "-DPAYLOAD=" + payload,
       "-DSAMPLES=" + samples,
       "-DDELETE_MANIFEST=" + manifestFile,
@@ -77,6 +79,7 @@ try {
     ],
     { stdio: "inherit" },
   );
+  execFileSync(process.execPath, [iconTool, "--check", installer], {stdio:"inherit"});
   const hash = sha(installer);
   fs.copyFileSync(installer, path.join(dist, filename));
   fs.writeFileSync(

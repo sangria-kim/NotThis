@@ -12,6 +12,10 @@ RequestExecutionLevel user
 SetCompressor zlib
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
+!ifdef APP_ICON
+!define MUI_ICON "${APP_ICON}"
+!define MUI_UNICON "${APP_ICON}"
+!endif
 !define MUI_ABORTWARNING
 !define MUI_DIRECTORYPAGE_TEXT_TOP "앱을 설치할 폴더를 선택하세요. 새로 설치할 때는 비어 있는 폴더를 사용하세요."
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
