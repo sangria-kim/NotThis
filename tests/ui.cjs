@@ -65,6 +65,16 @@ async function run() {
     assert.ok(saveBox.x > filePathBox.x+filePathBox.width,"Save must sit to the right of file path.");
     assert.ok(headerBox.x+headerBox.width-(saveBox.x+saveBox.width)<32,"Save must stay at the right edge.");
 
+    const nativeClipboard = process.platform === "win32" && process.env.CI === "true";
+    await app.evaluate(({clipboard}, native) => {
+      const write = clipboard.writeText.bind(clipboard);
+      globalThis.testClipboard = { writes:[], fail:false };
+      clipboard.writeText = (value) => {
+        if (globalThis.testClipboard.fail) throw new Error("Clipboard failure fixture");
+        if (native) write(value);
+        globalThis.testClipboard.writes.push(value);
+      };
+    },nativeClipboard);
     let destination=temp;
     async function open(file) {
       await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
@@ -82,6 +92,7 @@ async function run() {
       if(testInvalid){
         await page.locator("#saveError").waitFor({state:"visible"});
         assert.match(await page.locator("#saveError").textContent(),/이 이름/);
+        assert.deepEqual(await app.evaluate(() => globalThis.testClipboard.writes),[]);
         await page.locator("#saveName").fill(name);
         await page.locator("#saveName").press("Enter");
       }
@@ -184,10 +195,12 @@ async function run() {
     const right=await at(.55,.55);
     await page.mouse.click(right.x,right.y,{button:"right"});
     assert.equal(await page.getByLabel("2번 메모").count(),0);
-    const {dir:out,file:saved,project}=await save("dd",true);
+    const {dir:out,file:saved,project}=await save("한글 피드백",true);
     const toast = button("toast");
     await toast.waitFor({state:"visible"});
-    assert.equal(await button("toastText").textContent(), "저장 완료 · " + out);
+    assert.equal(await button("toastText").textContent(), "저장 완료 · 폴더 경로 복사됨 · " + out);
+    assert.deepEqual(await app.evaluate(() => globalThis.testClipboard.writes),[out]);
+    if (nativeClipboard) assert.equal(await app.evaluate(({clipboard}) => clipboard.readText()),out);
     await page.waitForTimeout(700);
     assert.ok(await toast.isVisible(), "The save location must remain briefly readable.");
     await toast.waitFor({state:"hidden",timeout:2000});
@@ -203,6 +216,13 @@ async function run() {
     assert.match(handoff,/위치: 점 \(x=\d+, y=\d+\)/);
     assert.deepEqual(await fs.readFile(path.join(out,"original-001.png")),Buffer.from(project.screens[0].png.split(",")[1],"base64"));
     assert.notDeepEqual(await fs.readFile(path.join(out,"screen-001.png")),await fs.readFile(path.join(out,"original-001.png")));
+    await app.evaluate(() => { globalThis.testClipboard.fail=true; });
+    const copyFailed=await save("복사 실패 테스트");
+    assert.equal(copyFailed.project.screens[0].annotations[0].memo,pin.memo);
+    assert.equal(await button("toastText").textContent(),"저장 완료 · 폴더 경로를 복사하지 못했습니다 · "+copyFailed.dir);
+    assert.deepEqual(await app.evaluate(() => globalThis.testClipboard.writes),[out]);
+    await app.evaluate(() => { globalThis.testClipboard.fail=false; });
+    console.log("PASS 저장 실패 시 클립보드 미변경, 저장 시 한글 폴더 경로 복사, 복사 실패 시 결과 보존");
     const ink=await app.evaluate(({nativeImage},{input,png,point})=>{
       const a=nativeImage.createFromPath(input),b=nativeImage.createFromPath(png);
       const {width,height}=a.getSize(),original=a.toBitmap(),annotated=b.toBitmap();

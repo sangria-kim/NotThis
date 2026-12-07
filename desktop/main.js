@@ -6,6 +6,7 @@ const {
   ipcMain,
   dialog,
   nativeImage,
+  clipboard,
   protocol,
   session,
   Menu,
@@ -352,9 +353,16 @@ handle("save", async (p, images, name) => {
   const parent=saveParent;
   writing=true;
   try {
-    const out=await writeBundle(parent,p,images,decode,name);
+    const folder=await writeBundle(parent,p,images,decode,name);
     saveParent=null;
-    return out;
+    let copied=false;
+    try {
+      clipboard.writeText(folder);
+      copied=true;
+    } catch {
+      // The files are already committed. Report a copy failure without retrying the save.
+    }
+    return {folder,copied};
   }finally{writing=false;}
 });
 ipcMain.on("dirty", (e, v) => {
