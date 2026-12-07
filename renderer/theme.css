@@ -1,0 +1,23 @@
+/* Shared chrome and annotation colors. Opened documents keep their own colors. */
+:root {
+  --ink: #202348;
+  --muted: #555b7e;
+  --line: #d9dcf1;
+  --control-line: #bfc5e8;
+  --surface: #f7f7ff;
+  --pale: #eeedff;
+  --tint: #f2efff;
+  --blue: #3848c7;
+  --violet: #593bb7;
+  --accent-gradient: linear-gradient(115deg, var(--blue), var(--violet));
+  --accent-hover: #393497;
+  --focus: #6f62d6;
+  --canvas-surface: #e9ebfb;
+  --canvas-grid: #c8cdec;
+  --dark: #282454;
+  --badge-fill: #d4472f;
+  --badge-rim: #ffffff;
+  --badge-ink: #ffffff;
+  --annotation-fill: #5745bd;
+  --error: #a12d30;
+}

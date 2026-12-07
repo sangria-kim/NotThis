@@ -8,11 +8,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #152f33;
+  color: var(--ink);
   font:
     15px system-ui,
     sans-serif;
-  background: #f4f9f7;
+  background: var(--surface);
 }
 .actions, .zoom, .captures {
   display: flex;
@@ -23,18 +23,19 @@ body {
 .zoom button {
   min-width: 32px;
   padding-inline: 7px;
-  color: #152f33;
-  background: #e3efeb;
+  color: var(--ink);
+  background: var(--pale);
 }
 #zoomReset { min-width: 54px; font-variant-numeric: tabular-nums; }
 button:disabled { opacity: .55; cursor: wait; }
 button {
   font: inherit;
   border: 0;
-  background: #006e60;
+  background: var(--accent-gradient);
   color: #fff;
   border-radius: 7px;
   padding: 8px 10px;
   white-space: nowrap;
   cursor: pointer;
 }
+button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
