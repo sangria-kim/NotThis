@@ -131,7 +131,44 @@ async function run() {
       await page.mouse.move(q.x, q.y, { steps: 8 });
       await page.mouse.up();
     };
+    const viewport = button("viewport"), zoom = button("zoom");
+    const sample = await at(.5,.5);
+    const zoomState = () => viewport.evaluate(el => ({x:el.scrollLeft,y:el.scrollTop}));
+    const center = () => at(.5,.5);
+    await page.mouse.move(sample.x,sample.y);
+    for (const target of ["1.3","1.6","1.9"]) {
+      await page.mouse.wheel(0,-120);
+      await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
+    }
+    const enlarged = await center();
+    assert.ok(Math.abs(enlarged.x-sample.x)<4&&Math.abs(enlarged.y-sample.y)<4,"Wheel zoom must keep the cursor over the same image point.");
+    const beforePan = await zoomState();
+    assert.ok(beforePan.x>0&&beforePan.y>0,"At this zoom both axes must be scrollable.");
+    await can.focus();
+    await page.keyboard.down("Space");
+    assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
+    await page.mouse.down();
+    assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"grabbing");
+    await page.mouse.move(sample.x-60,sample.y-45,{steps:6});
+    const panned = await zoomState();
+    assert.ok(Math.abs(panned.x-beforePan.x-60)<=2&&Math.abs(panned.y-beforePan.y-45)<=2,"Space drag must pan both axes.");
+    await page.keyboard.up("Space");
+    await page.mouse.move(sample.x-90,sample.y-70);
+    await page.mouse.up();
+    assert.deepEqual(await zoomState(),panned,"Releasing Space ends the pan immediately.");
+    assert.equal(await button("count").textContent(),"0");
+    assert.equal(await button("stateLabel").textContent(),"");
+    for(const target of ["1.6","1.3","1"]){
+      await page.mouse.wheel(0,120);
+      await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
+    }
+    assert.equal(await zoom.inputValue(),"1");
     await click(.23,.3);
+    const firstMemo = page.getByLabel("1번 메모");
+    await firstMemo.press("Space");
+    assert.equal(await firstMemo.inputValue()," ","Space must still enter text inside a memo.");
+    assert.notEqual(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
+    console.log("PASS 커서 기준 휠 확대·축소, 스페이스 드래그 이동·해제, 메모 키 입력");
     await page.getByLabel("1번 수정 대상").fill("왼쪽 카드 썸네일");
     await page.getByLabel("1번 메모").fill("색상을 조정해 주세요.");
     await click(.55,.55);

@@ -1,10 +1,12 @@
 # 이거 아니야 / NotThis
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.9/NotThis-1.0.1-rc.9-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.10/NotThis-1.0.1-rc.10-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.9 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.10 시험판 · 설치 파일(.exe)**
 
 화면에 번호를 찍고 AI에 어디를 어떻게 고칠지 전달하는 로컬 앱입니다.
+
+편집 화면에서는 마우스 휠로 확대·축소하고, 스페이스를 누른 채 드래그해 확대된 화면을 이동합니다.
 
 ## 설치
 
