@@ -25,8 +25,8 @@ foreach ($kind in @(0, 1)) {
         for ($y = 0; $y -lt $bitmap.Height; $y++) {
             for ($x = 0; $x -lt $bitmap.Width; $x++) {
                 $c = $bitmap.GetPixel($x,$y)
-                if ($c.A -gt 128 -and $c.R -gt 160 -and $c.R -gt ($c.G + 40) -and $c.R -gt ($c.B + 40)
-                    -and $x -lt ($bitmap.Width / 2) -and $y -lt ($bitmap.Height / 2)) { $badge++ }
+                if ($c.A -gt 128 -and $c.R -gt 160 -and $c.R -gt ($c.G + 40) -and $c.R -gt ($c.B + 40) -and
+                     $x -lt ($bitmap.Width / 2) -and $y -lt ($bitmap.Height / 2)) { $badge++ }
                 if ($c.A -gt 128 -and $c.B -gt 140 -and $c.B -gt ($c.R + 40) -and $c.B -gt ($c.G + 40)) { $tile++ }
             }
         }

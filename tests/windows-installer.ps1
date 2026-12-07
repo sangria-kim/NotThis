@@ -31,9 +31,18 @@ function Assert-Installed([string]$Path) {
     $programs = [Environment]::GetFolderPath('Programs')
     $link = Join-Path $programs '이거 아니야.lnk'
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing renamed Start menu shortcut' }
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $expectedIcon = Join-Path $Path 'NotThis-Taskbar.ico'
-    if (($shortcut.IconLocation -replace ',\s*0$', ',0') -ne ($expectedIcon + ',0')) { throw "Wrong shortcut icon: $($shortcut.IconLocation)" }
+    # Verify the Unicode icon path in the saved shell link, rather than resolving
+    # through WScript, which may ignore the icon when the fixture target is not a PE.
+    $bytes = [IO.File]::ReadAllBytes($link)
+    $flags = [BitConverter]::ToUInt32($bytes,20)
+    $hasIcon = ($flags -band 0x40) -ne 0
+    $iconIndex = [BitConverter]::ToInt32($bytes,56)
+    $words = [Text.Encoding]::Unicode.GetString($bytes)
+    $offsetWords = [Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1)
+    if (!$hasIcon -or $iconIndex -ne 0 -or (!$words.Contains($expectedIcon) -and !$offsetWords.Contains($expectedIcon))) {
+        throw "Shell link does not contain the installed icon path, flags=$flags index=$iconIndex link=$link expected=$expectedIcon"
+    }
     if (!(Test-Path -LiteralPath $expectedIcon -PathType Leaf)) { throw 'Missing installed icon' }
     if ((Get-FileHash -LiteralPath $expectedIcon).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico')).Hash) { throw 'Installed icon bytes differ' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'NotThis.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
