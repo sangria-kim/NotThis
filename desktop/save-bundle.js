@@ -77,9 +77,9 @@ async function writeBundle(parent,project,images,decode,name) {
       md.push("## "+escape(s.label),"","- [표시 없는 원본 화면]("+originalFile+")",
         "- [번호 표시 이미지]("+f+")","- 해상도: "+s.width+" × "+s.height+" px","");
       for(const a of s.annotations){
-        md.push("- **#"+a.number+"**",
-          "  - 수정 대상: "+(a.target?.trim()?escape(a.target.trim()):"(번호 표시 이미지와 위치 참고)"),
-          "  - 위치: "+location(a,s.width,s.height),
+        md.push("- **#"+a.number+"**");
+        if (a.target?.trim()) md.push("  - 수정 대상: "+escape(a.target.trim()));
+        md.push("  - 위치: "+location(a,s.width,s.height),
           "  - 변경 요청: "+(a.memo.trim()?memoText(a.memo):"(미입력)"));
       }
       md.push("");
