@@ -1,8 +1,8 @@
 # 이거 아니야 / NotThis
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.11/NotThis-1.0.1-rc.11-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.12/NotThis-1.0.1-rc.12-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.11 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.12 시험판 · 설치 파일(.exe)**
 
 화면에 번호를 찍고 AI에 어디를 어떻게 고칠지 전달하는 로컬 앱입니다.
 
@@ -20,7 +20,7 @@
 
 1. **파일 열기**로 설치 폴더의 **samples** 예제나 작업 파일을 엽니다. 전체 파일 경로를 앱 상단에 붙여넣고 Enter로 열어도 됩니다.
 2. 클릭하면 점, 빈 곳을 끌면 영역을 표시합니다. 번호를 끌어 이동하고 우클릭으로 삭제합니다. 번호 옆 입력칸에 메모를 적습니다.
-3. 오른쪽 상단 **파일 저장**에서 이름을 입력하고 Enter를 누릅니다. 설치 폴더의 **feedback** 안에 새 하위 폴더가 생깁니다. 다른 곳에 저장하려면 **위치 변경**을 누릅니다.
+3. 오른쪽 상단 **파일 저장**에서 이름을 입력하고 Enter를 누릅니다. 설치 폴더의 **feedback** 안에 새 하위 폴더가 생깁니다. 다른 곳에 저장하려면 **위치 변경**을 누릅니다. 저장이 끝나면 피드백 폴더의 전체 경로가 클립보드에 복사됩니다.
 4. AI에 **original-001.png**(표시 없는 화면), **screen-001.png**(번호 표시), **feedback.md**(번호·좌표·메모)를 함께 전달합니다. **project.afreview**는 앱에서 다시 편집할 때 사용합니다. 앱은 파일을 자동 전송하지 않습니다.
 
 ## 지원 형식

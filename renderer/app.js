@@ -449,8 +449,10 @@
         draw.paint(out,source,s.annotations);
         output.push({screenId:s.id,png:out.toDataURL("image/png")});
       }
-      const file=await value(af.save(project,output,name));
-      dirty(false);saveDialog.close();notify("저장 완료 · "+file,2000);
+      const {folder,copied}=await value(af.save(project,output,name));
+      dirty(false);
+      saveDialog.close();
+      notify("저장 완료 · "+(copied?"폴더 경로 복사됨":"폴더 경로를 복사하지 못했습니다")+" · "+folder,2000);
     }catch(e){saveError(e);}
     finally {dialogLock(false);if(saveDialog.open)$("saveName").focus();}
   };
