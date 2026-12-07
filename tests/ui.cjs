@@ -141,6 +141,12 @@ async function run() {
     await page.mouse.click(right.x,right.y,{button:"right"});
     assert.equal(await page.getByLabel("2번 메모").count(),0);
     const {dir:out,file:saved,project}=await save("dd",true);
+    const toast = button("toast");
+    await toast.waitFor({state:"visible"});
+    assert.equal(await button("toastText").textContent(), "저장 완료 · " + out);
+    await page.waitForTimeout(700);
+    assert.ok(await toast.isVisible(), "The save location must remain briefly readable.");
+    await toast.waitFor({state:"hidden",timeout:2000});
     const pin=project.screens[0].annotations[0];
     assert.equal(pin.number,1);
     assert.equal(pin.memo,"색상을 조정해 주세요.");
@@ -211,12 +217,23 @@ async function run() {
     const md=await save();
     assert.equal(md.project.source.kind,"markdown");
     console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
-    async function htmlCapture(scroll) {
+    async function htmlCapture(scroll, full = false) {
       const previousCanvas=await can.evaluate(el=>el.toDataURL());
       const newWindow = app.waitForEvent("window", (p) => p !== page);
       await open(html);
       const popup = await newWindow;
       await popup.waitForLoadState();
+      if (full) {
+        await popup.getByRole("button", {name:"축소",exact:true}).click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "90%");
+        await popup.getByRole("button", {name:"확대",exact:true}).click();
+        await popup.getByRole("button", {name:"확대",exact:true}).click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "110%");
+        await popup.locator("#zoomReset").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
+        await popup.getByRole("button", {name:"확대",exact:true}).click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "110%");
+      }
       const info = await app.evaluate(async ({ webContents }, scroll) => {
         const wc = webContents
           .getAllWebContents()
@@ -237,7 +254,8 @@ async function run() {
       assert.equal(info.image, 640);
       assert.equal(info.remote, 0);
       if (font) assert.ok(info.font);
-      await popup.locator("#capture").click();
+      if (full) assert.ok(info.y > 0, "Full capture must start from a scrolled preview.");
+      await popup.getByRole("button",{name:full?"전체 화면 캡처":"현재 화면 캡처",exact:true}).click();
       await page.waitForFunction(previous=>document.getElementById("busy").hidden
         && document.getElementById("kind").textContent==="HTML 캡처"
         && document.getElementById("canvas").toDataURL()!==previous,previousCanvas);
@@ -249,6 +267,22 @@ async function run() {
       bottom = await htmlCapture(1300);
     assert.ok(bottom.capture.y > top.capture.y);
     assert.notEqual(top.png, bottom.png);
+    const full = await htmlCapture(1000, true);
+    assert.equal(full.label, "전체 화면");
+    assert.equal(full.capture.y, 0);
+    assert.ok(full.capture.height > top.capture.height * 1.8);
+    assert.ok(Math.abs(full.width / full.height - full.capture.width / full.capture.height) < .02);
+    const colors = await app.evaluate(({nativeImage}, png) => {
+      const img = nativeImage.createFromDataURL(png), pixels = img.toBitmap();
+      const {width,height} = img.getSize();
+      const rgb = (row) => [...pixels.subarray((row*width+5)*4,(row*width+5)*4+3)].reverse();
+      return [rgb(Math.floor(height*.1)), rgb(Math.floor(height*.8))];
+    }, full.png);
+    // Native image decoding can convert color profiles on different hosts.
+    assert.ok([[218,233,205],[233,201,170]].every((color, i) =>
+      color.every((component, j) => Math.abs(component - colors[i][j]) <= 8)
+    ), "Full capture must include visible content from both sections: " + JSON.stringify(colors));
+    console.log("PASS 저장 경로 알림 자동 닫기, HTML 배율 변경·초기화, 스크롤 밖의 전체 HTML 캡처 픽셀");
     assert.equal(requests, 0);
     assert.equal(await sha(html), htmlHash);
     console.log(

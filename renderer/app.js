@@ -16,11 +16,11 @@
     loadKey = 0,
     toastTimer = null;
   const screen = () => project?.screens.find((s) => s.id === project.activeId);
-  function notify(msg, keep = false) {
+  function notify(msg, duration = 4500) {
     clearTimeout(toastTimer);
     $("toastText").textContent = msg;
     $("toast").hidden = false;
-    if (!keep) toastTimer = setTimeout(() => ($("toast").hidden = true), 4500);
+    if (duration > 0) toastTimer = setTimeout(() => ($("toast").hidden = true), duration);
   }
   function dirty(val) {
     changed = val;
@@ -40,7 +40,7 @@
     try {
       await fn();
     } catch (e) {
-      notify(e.message, true);
+      notify(e.message, 0);
     } finally {
       for (const el of document.querySelectorAll("header,main"))
         el.inert = false;
@@ -374,7 +374,7 @@
         output.push({screenId:s.id,png:out.toDataURL("image/png")});
       }
       const file=await value(af.save(project,output,name));
-      dirty(false);saveDialog.close();notify("저장 완료 · "+file,true);
+      dirty(false);saveDialog.close();notify("저장 완료 · "+file,2000);
     }catch(e){saveError(e);}
     finally {dialogLock(false);if(saveDialog.open)$("saveName").focus();}
   };

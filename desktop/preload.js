@@ -3,7 +3,8 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 contextBridge.exposeInMainWorld("af", {
   choose: () => invoke("choose"),
   open: (path) => invoke("open", path),
-  capture: () => invoke("capture"),
+  capture: (scope) => invoke("capture", scope),
+  previewZoom: (direction) => invoke("previewZoom", direction),
   pathForFile: (file) => webUtils.getPathForFile(file),
   saveDefaults: () => invoke("saveDefaults"),
   chooseSaveFolder: () => invoke("chooseSaveFolder"),
