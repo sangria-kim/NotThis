@@ -170,14 +170,17 @@ Section
   IfErrors installFailed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors installFailed
-  CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\NotThis.exe"
+  CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\NotThis.exe" "" "$INSTDIR\NotThis-Taskbar.ico" 0
   IfErrors installFailed
   Delete "$SMPROGRAMS\마크업 노트.lnk"
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayName" "${DISPLAY_NAME}"
   WriteRegStr HKCU "${MARKUP_REG}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${MARKUP_REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "${MARKUP_REG}" "DisplayIcon" "$INSTDIR\NotThis.exe"
+  WriteRegStr HKCU "${MARKUP_REG}" "DisplayIcon" "$INSTDIR\NotThis-Taskbar.ico"
   WriteRegStr HKCU "${MARKUP_REG}" "InstallLocation" "$INSTDIR"
+  ; Notify Explorer only about this app's files. Do not clear the global icon cache.
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$SMPROGRAMS\${DISPLAY_NAME}.lnk", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$INSTDIR\NotThis-Taskbar.ico", p 0)'
   Goto finish
 installFailed:
   MessageBox MB_OK|MB_ICONEXCLAMATION "설치 폴더에 프로그램을 저장하지 못했습니다. 앱이 실행 중이면 종료한 뒤 다시 시도하세요." /SD IDOK

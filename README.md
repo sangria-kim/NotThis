@@ -1,8 +1,8 @@
 # 이거 아니야 / NotThis
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.16/NotThis-1.0.1-rc.16-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.17/NotThis-1.0.1-rc.17-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.16 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.17 시험판 · 설치 파일(.exe)**
 
 화면에 번호를 찍고 AI에 어디를 어떻게 고칠지 전달하는 로컬 앱입니다. Windows에서는 왼쪽 위에 번호가 붙은 파란색·보라색 말풍선이 앱 아이콘입니다.
 
@@ -14,7 +14,7 @@
 2. 설치 파일을 실행해 폴더를 선택합니다. 새 설치의 기본 위치는 **%LOCALAPPDATA%\Programs\NotThis**입니다. 압축 풀기나 추가 런타임 설치는 필요 없습니다.
 3. 시작 메뉴에서 **이거 아니야**를 엽니다.
 
-기존 **마크업 노트**는 현재 폴더에 업데이트됩니다. 설치 위치를 자동으로 옮기거나 기존 프로젝트·피드백을 삭제하지 않습니다. 설치 파일은 서명되지 않았으므로 회사 실행 정책을 따르세요.
+기존 **마크업 노트**는 현재 폴더에 업데이트됩니다. 설치 위치를 자동으로 옮기거나 기존 프로젝트·피드백을 삭제하지 않습니다. 설치 파일은 서명되지 않았으므로 회사 실행 정책을 따르세요. 예전에 고정한 작업 표시줄 아이콘만 그대로라면, 고정을 해제한 뒤 시작 메뉴에서 **이거 아니야**를 열고 다시 고정하세요.
 
 ## 메모를 AI에 전달하기
 

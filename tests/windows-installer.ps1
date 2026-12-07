@@ -10,11 +10,12 @@ if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
 $payload = Join-Path $root 'payload'
 $null = New-Item -ItemType Directory -Path $payload
 Set-Content -LiteralPath (Join-Path $payload 'NotThis.exe') -Value 'test fixture only'
+Copy-Item -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico') -Destination (Join-Path $payload 'NotThis-Taskbar.ico')
 $samples = Join-Path $root 'samples-source'
 $null = New-Item -ItemType Directory -Path $samples
 Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination $samples
 $manifest = Join-Path $root 'remove.nsh'
-Set-Content -LiteralPath $manifest -Value 'Delete "$INSTDIR\NotThis.exe"'
+Set-Content -LiteralPath $manifest -Value @('Delete "$INSTDIR\NotThis.exe"', 'Delete "$INSTDIR\NotThis-Taskbar.ico"')
 $installer = Join-Path $root 'NotThis-path-fixture-installer.exe'
 & $nsis /WX /V2 /INPUTCHARSET UTF8 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" "/DAPP_ICON=$(Join-Path $repo 'desktop/assets/notthis.ico')" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
@@ -28,7 +29,13 @@ function Assert-Installed([string]$Path) {
     $displayName = (Get-ItemProperty -LiteralPath $reg -Name DisplayName).DisplayName
     if ($displayName -ne '이거 아니야') { throw "Wrong registered display name: $displayName" }
     $programs = [Environment]::GetFolderPath('Programs')
-    if (!(Test-Path -LiteralPath (Join-Path $programs '이거 아니야.lnk'))) { throw 'Missing renamed Start menu shortcut' }
+    $link = Join-Path $programs '이거 아니야.lnk'
+    if (!(Test-Path -LiteralPath $link)) { throw 'Missing renamed Start menu shortcut' }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $expectedIcon = Join-Path $Path 'NotThis-Taskbar.ico'
+    if (($shortcut.IconLocation -replace ',\s*0$', ',0') -ne ($expectedIcon + ',0')) { throw "Wrong shortcut icon: $($shortcut.IconLocation)" }
+    if (!(Test-Path -LiteralPath $expectedIcon -PathType Leaf)) { throw 'Missing installed icon' }
+    if ((Get-FileHash -LiteralPath $expectedIcon).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico')).Hash) { throw 'Installed icon bytes differ' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'NotThis.exe') -PathType Leaf)) { throw "Missing payload: $Path" }
     if ((Get-ItemProperty -LiteralPath $reg -Name InstallLocation).InstallLocation -ne $Path) { throw 'Wrong registered installation path' }
     if (!(Test-Path -LiteralPath (Join-Path $Path 'samples\sample.md') -PathType Leaf)) { throw "Missing samples at $Path" }
