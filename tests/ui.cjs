@@ -125,6 +125,22 @@ async function run() {
       await button("busy").waitFor({ state: "hidden" });
     }
     await drop(input);
+    const headings=await page.locator(".workgrid .panel-head").evaluateAll(nodes=>nodes.map(el=>{
+      const h=el.querySelector("h2"), text=getComputedStyle(h), panel=getComputedStyle(el);
+      return {
+        text:h.firstChild.textContent.trim(),
+        font:[text.fontFamily,text.fontSize,text.fontWeight,text.lineHeight,text.color],
+        padding:[panel.paddingLeft,panel.paddingTop,panel.paddingBottom],
+        top:el.getBoundingClientRect().top,height:el.getBoundingClientRect().height,
+        titleCenter:(h.getBoundingClientRect().top+h.getBoundingClientRect().bottom)/2,
+      };
+    }));
+    assert.deepEqual(headings.map(h=>h.text),["화면","메모"]);
+    assert.deepEqual(headings[0].font,headings[1].font);
+    assert.deepEqual(headings[0].padding,headings[1].padding);
+    for(const key of ["top","height","titleCenter"]) assert.ok(Math.abs(headings[0][key]-headings[1][key])<1,key);
+    assert.equal(await button("count").textContent(),"0");
+    console.log("PASS 화면·메모 제목 글꼴과 헤더 높이·정렬 일치");
     const can = button("canvas");
     const at = async (x, y) => {
       const r = await can.boundingBox();
