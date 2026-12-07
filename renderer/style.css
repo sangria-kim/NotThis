@@ -315,29 +315,28 @@ aside {
   flex-direction: column;
   min-width: 0;
 }
-.toolbar,
-.boardfoot,
-.asideHead {
+.panel-head,
+.boardfoot {
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 10px 13px;
 }
-.toolbar {
+.panel-head {
+  flex: 0 0 auto;
+  min-height: 51px;
   border-bottom: 1px solid var(--line);
 }
-.toolbar strong {
-  font-size: 13px;
+.panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
 }
-.toolbar button,
-.asideHead button {
+.panel-title small {
   font-size: 13px;
-  padding: 6px 9px;
-}
-.toolbar [aria-pressed="true"] {
-  background: #dcebdd;
-  border-color: #8bab91;
-  color: #195f46;
+  color: var(--muted);
+  margin-left: 4px;
 }
 .zoom {
   display: flex;
@@ -404,16 +403,6 @@ aside {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.asideHead {
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  min-height: 51px;
-}
-.asideHead small {
-  font-size: 13px;
-  color: var(--muted);
-  margin-left: 4px;
 }
 #notes {
   overflow: auto;
