@@ -105,7 +105,7 @@ try {
     $bytes += ([IO.FileInfo]$out).Length
     if ($bytes -gt 145MB) { Fail 'LIMIT' }
   }
-  [Console]::WriteLine('OK')
+  [Console]::WriteLine(('OK {0}' -f $count))
 } catch {
   $code = $_.Exception.Message
   if ($code -notin @('EXTERNAL','NO_POWERPOINT','LIMIT')) { $code = 'OPEN_FAILED' }

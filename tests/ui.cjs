@@ -325,19 +325,48 @@ async function run() {
     const areaBadge=await at(.61,.58-regionShift);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
     assert.equal(await page.getByLabel("3번 메모").count(),0);
-    await open(path.join(dir,"sample.pptx"));
-    assert.match(await button("toastText").textContent(),/지원하지 않는/);
+    const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
+    const priorName = await button("fileName").textContent();
+    await open(pptx);
+    if (await button("fileName").textContent() === "sample.pptx") {
+      const pages = page.getByRole("navigation", {name:"PowerPoint 슬라이드"});
+      assert.equal(await pages.getByRole("button").count(), 2);
+      const firstSlide = await can.evaluate((node) => node.toDataURL());
+      await pages.getByRole("button", {name:"슬라이드 2"}).click();
+      await button("busy").waitFor({state:"hidden"});
+      assert.equal(await pages.getByRole("button", {name:"슬라이드 2"}).getAttribute("aria-current"),"page");
+      assert.notEqual(await can.evaluate((node) => node.toDataURL()),firstSlide);
+      console.log("PASS 실제 PowerPoint에서 2장 이미지 변환과 이동");
+    } else {
+      assert.notEqual(process.env.AF_TEST_POWERPOINT, "1", "PowerPoint 동작 시험을 요청했지만 PPTX 열기에 실패했습니다.");
+      assert.match(await button("toastText").textContent(),/Microsoft PowerPoint|사내 실행 정책/);
+      assert.equal(await button("fileName").textContent(),priorName);
+      console.log("SKIP PowerPoint 실변환: 성공한 Office 실행 환경이 아님. 기존 문서 보존 확인.");
+    }
+    assert.equal(await sha(pptx), pptxHash);
     await open(jpg);
     assert.equal(await button("fileName").textContent(),"sample.jpg");
     await page.getByLabel("파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
     await page.getByLabel("파일 경로",{exact:true}).press("Enter");
     await button("busy").waitFor({state:"hidden"});
     assert.equal(await button("kind").textContent(),"Markdown");
+    const encodedName = path.join(dir, "한글 100%.md");
+    await fs.copyFile(path.join(dir, "sample.md"), encodedName);
+    const pathBox = page.getByLabel("파일 경로",{exact:true});
+    for (const address of [
+      require("node:url").pathToFileURL(encodedName).href,
+      path.join(dir, encodeURIComponent(path.basename(encodedName))),
+    ]) {
+      await pathBox.fill(address);
+      await pathBox.press("Enter");
+      await button("busy").waitFor({state:"hidden"});
+      assert.equal(await button("fileName").textContent(),"한글 100%.md");
+    }
     await click(.5,.4);
     await page.getByLabel("1번 메모").fill("마크다운 메모");
     const md=await save();
     assert.equal(md.project.source.kind,"markdown");
-    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown, PPTX 원본 제외");
+    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown");
     async function htmlCapture(scroll, full = false) {
       const previousCanvas=await can.evaluate(el=>el.toDataURL());
       const newWindow = app.waitForEvent("window", (p) => p !== page);
@@ -409,15 +438,52 @@ async function run() {
     console.log(
       "PASS HTML 로컬 CSS·이미지·글꼴, 스크립트 및 외부 요청 차단, 스크롤 전후 캡처, 원본 해시",
     );
+    const dynamic = path.join(dir, "dynamic.html");
+    await fs.writeFile(path.join(dir, "metrics.json"), JSON.stringify({count:137}));
+    await fs.writeFile(path.join(dir, "metrics.js"), [
+      'fetch("./metrics.json").then(r=>r.json()).then(d=>document.querySelector("#total").textContent=d.count);',
+      'fetch("' + host + '/api").catch(()=>document.body.dataset.remote="blocked");',
+      'document.body.dataset.features=[typeof RTCPeerConnection,typeof WebSocket,typeof require,typeof window.af].join(",");',
+    ].join("\n"));
+    await fs.writeFile(dynamic, '<!doctype html><meta charset="utf-8"><p id="total">불러오는 중</p><script src="./metrics.js"></script>'
+      + '<script>document.body.dataset.inline="ok"</script>');
+    const newDynamicWindow = app.waitForEvent("window", (p) => p !== page);
+    await open(dynamic);
+    const dynamicPopup = await newDynamicWindow;
+    const dynamicView = async (js) => app.evaluate(async ({webContents}, source) => {
+      const wc = webContents.getAllWebContents().find(w=>w.getURL().startsWith("af-local:"));
+      return wc.executeJavaScript(source);
+    },js);
+    assert.equal(await dynamicView('document.querySelector("#total").textContent'),"불러오는 중");
+    dynamicPopup.once("dialog", d=>d.dismiss());
+    await dynamicPopup.getByRole("button",{name:"로컬 스크립트 실행"}).click();
+    assert.equal(await dynamicView('document.body.dataset.inline ?? null'),null);
+    dynamicPopup.once("dialog", d=>d.accept());
+    await dynamicPopup.getByRole("button",{name:"로컬 스크립트 실행"}).click();
+    await dynamicPopup.getByText("로컬 동적 미리보기",{exact:true}).waitFor();
+    const metrics = await dynamicView(`(async()=>{for(let i=0;i<100 && !/^137$/.test(document.querySelector("#total").textContent);i++){
+      await new Promise(r=>setTimeout(r,20));
+    } return [document.querySelector("#total").textContent,document.body.dataset.inline,
+      document.body.dataset.remote,document.body.dataset.features];})()`);
+    assert.deepEqual(metrics,["137","ok","blocked","undefined,undefined,undefined,undefined"]);
+    assert.equal(requests, 0);
+    await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.html");
+    console.log("PASS 기본 스크립트 차단, 확인한 로컬 JS·JSON 실제 수치 표시, 외부 요청·Node·IPC·소켓 차단");
     const multi=structuredClone(project);
     multi.source={kind:"pptx",name:"가상 슬라이드.pptx"};
     const first=multi.screens[0];
     first.slide=1;
+    first.label="슬라이드 1";
     first.annotations[0].target="이전 저장본의 수정 대상";
     multi.screens.push({...structuredClone(first),id:"slide-2",slide:2,label:"슬라이드 2",annotations:[],nextNumber:1});
     const legacy=path.join(temp,"slides.afreview");
     await fs.writeFile(legacy,JSON.stringify(multi));
-    await open(legacy);await button("screenSelect").selectOption("slide-2");
+    await open(legacy);
+    const simulatedPages = page.getByRole("navigation", {name:"PowerPoint 슬라이드"});
+    assert.equal(await simulatedPages.locator("img").count(),2);
+    assert.equal(await simulatedPages.getByRole("button",{name:"슬라이드 1"}).getAttribute("aria-current"),"page");
+    await simulatedPages.getByRole("button",{name:"슬라이드 2"}).click();
     await button("busy").waitFor({state:"hidden"});await click(.5,.5);
     await page.getByLabel("1번 메모").fill("두 번째 화면");
     const result=(await save()).project;

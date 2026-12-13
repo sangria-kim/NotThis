@@ -1,6 +1,6 @@
 {
   "name": "notthis",
-  "version": "1.0.1-rc.17",
+  "version": "1.0.1-rc.18",
   "private": true,
   "description": "이거 아니야 (NotThis): AI에 화면 수정 요청을 전달하는 로컬 앱",
   "main": "desktop/main.js",

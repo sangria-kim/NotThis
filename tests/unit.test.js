@@ -8,10 +8,12 @@ const {
   jpegSize,
   validate,
   readLimited,
+  resolveInputPath,
   writeAtomic,
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
+const { slideFiles } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
 async function project() {
   const png = await fs.readFile(path.join(fixtures, "sample.png"));
@@ -252,4 +254,33 @@ test("작업 표시줄 아이콘 PNG와 시작 메뉴 바로가기 갱신 범위
   shortcut={target:String.raw`C:\Other App\NotThis.exe`};
   assert.equal(updateStartMenuLink(shell,appData,exe),false);
   assert.equal(writes.length,1);
+});
+
+
+test("PowerPoint 변환 이미지 목록은 순번과 전체 매수 일치가 필요하다", () => {
+  assert.deepEqual(slideFiles(["source.pptx", "slide-0002.png", "slide-0001.png"], "OK 2"), ["slide-0001.png", "slide-0002.png"]);
+  for (const [entries, result] of [
+    [["slide-0002.png"], "OK 1"],
+    [["slide-0001.png"], "OK 2"],
+    [["slide-0001.png"], "NO_POWERPOINT"],
+  ]) assert.throws(() => slideFiles(entries, result), /일부 슬라이드/);
+});
+
+
+test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "af-path-test-"));
+  t.after(() => fs.rm(temp, { recursive:true, force:true }));
+  const file = path.join(temp, "한글 100%.md");
+  const encoded = path.join(temp, encodeURIComponent(path.basename(file)));
+  await fs.writeFile(file, "hi");
+  const real = await fs.realpath(file);
+  assert.equal(await resolveInputPath('"' + file + '"'), real);
+  assert.equal(await resolveInputPath(require("node:url").pathToFileURL(file).href), real);
+  assert.equal(await resolveInputPath(encoded), real);
+  await fs.writeFile(encoded,"literal");
+  assert.equal(await resolveInputPath(encoded), await fs.realpath(encoded));
+  await assert.rejects(resolveInputPath("file://server/shared/hi.md"));
+  await assert.rejects(resolveInputPath("https://example.org/hi.md"));
+  await assert.rejects(resolveInputPath("../hi.md"));
+  await assert.rejects(resolveInputPath(path.join(temp, "%00hidden.md")));
 });

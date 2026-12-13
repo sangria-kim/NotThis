@@ -19,7 +19,10 @@ body {
   align-items: center;
   gap: 6px;
 }
-.actions { gap: 12px; }
+.actions { gap: 8px; }
+#localScripts { color: var(--ink); background: var(--pale); }
+#scriptStatus { color: var(--muted); font-size: 11px; }
+@media (max-width: 690px) { body { padding-inline: 8px; font-size: 12px; } button { padding-inline: 5px; } }
 .zoom button {
   min-width: 32px;
   padding-inline: 7px;

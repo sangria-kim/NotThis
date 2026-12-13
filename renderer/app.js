@@ -203,6 +203,10 @@
     $("zoom").value = "1";
     $("dims").textContent = s.width + " × " + s.height + " px";
     $("screenSelect").value = s.id;
+    for (const page of $("slidePages").children) {
+      if (page.dataset.screenId === s.id) page.setAttribute("aria-current", "page");
+      else page.removeAttribute("aria-current");
+    }
     layout();
     renderNotes();
     paint();
@@ -227,13 +231,31 @@
     $("kind").textContent = {
       image: "이미지",
       html: "HTML 캡처",
-      pptx: "이전 프로젝트의 슬라이드",
+      pptx: "PowerPoint",
       markdown: "Markdown",
     }[p.source.kind];
     $("screenSelect").replaceChildren(
       ...p.screens.map((s) => new Option(s.label, s.id)),
     );
-    $("screenPicker").hidden = p.screens.length === 1;
+    const isSlides = p.source.kind === "pptx";
+    $("screenPicker").hidden = isSlides || p.screens.length === 1;
+    $("slideRail").hidden = !isSlides;
+    $("workgrid").classList.toggle("with-slides", isSlides);
+    $("slideCount").textContent = isSlides ? p.screens.length : "";
+    $("slidePages").replaceChildren(...(isSlides ? p.screens.map((s) => {
+      const page = document.createElement("button");
+      page.type = "button";
+      page.dataset.screenId = s.id;
+      const thumb = new Image();
+      thumb.src = s.png;
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.decoding = "async";
+      const label = document.createElement("span");
+      label.textContent = s.label;
+      page.append(thumb, label);
+      return page;
+    }) : []));
     show("edit");
     await showScreen();
     requestAnimationFrame(() => { if (!waiting) canvas.focus({preventScroll:true}); });
@@ -280,12 +302,19 @@
     action("파일 여는 중…", () => open(name));
   });
   af.onCapture((r) => action("화면 준비 중…", () => accept(r)));
-  $("screenSelect").onchange = (e) =>
-    action("화면 여는 중…", async () => {
-      project.activeId = e.target.value;
+  function selectScreen(id) {
+    if (!project || id === project.activeId || !project.screens.some((s) => s.id === id)) return;
+    return action("화면 여는 중…", async () => {
+      project.activeId = id;
       await showScreen();
       if (mode === "edit") dirty(true);
     });
+  }
+  $("screenSelect").onchange = (e) => selectScreen(e.target.value);
+  $("slidePages").onclick = (e) => {
+    const page = e.target.closest("button[data-screen-id]");
+    if (page) selectScreen(page.dataset.screenId);
+  };
   function focusMemo(id) {
     const el = document.getElementById("memo-" + id);
     el?.focus();
