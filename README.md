@@ -1,10 +1,8 @@
 # 이거 아니야 / NotThis
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.17/NotThis-1.0.1-rc.17-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.18/NotThis-1.0.1-rc.18-win-x64-setup.exe)
 
-**Windows 11 x64 · 현재 다운로드: 1.0.1-rc.17 시험판(.exe)**
-
-아래의 PPTX·HTML·경로 개선은 코드에 반영됐으며, rc.18 설치 파일 게시 후 사용할 수 있습니다.
+**Windows 11 x64 · 1.0.1-rc.18 시험판 · 설치 파일(.exe)**
 
 화면에 번호를 찍고 AI에 어디를 어떻게 고칠지 전달하는 로컬 앱입니다. Windows에서는 왼쪽 위에 번호가 붙은 파란색·보라색 말풍선이 앱 아이콘입니다.
 
