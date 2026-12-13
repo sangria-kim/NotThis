@@ -45,7 +45,7 @@ try {
     });
   const samples = path.join(temp, "samples");
   fs.mkdirSync(samples);
-  for (const file of ["sample.png", "sample.jpg", "sample.html", "sample.css", "sample.md"])
+  for (const file of ["sample.png", "sample.jpg", "sample.html", "sample.css", "sample.md", "sample.pptx"])
     fs.copyFileSync(path.join(root, "tests", "fixtures", file), path.join(samples, file));
   const deletes = [];
   function manifest(rel) {

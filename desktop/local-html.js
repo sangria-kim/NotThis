@@ -20,13 +20,30 @@ const types = {
 };
 const csp =
   "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+const dynamicTypes = {
+  ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
+  ".csv": "text/csv",
+};
+const dynamicCsp = csp.replace("script-src 'none'", "script-src 'self' 'unsafe-inline'")
+  + "; connect-src 'self'; worker-src 'none'; sandbox allow-scripts allow-same-origin";
+// Run before document code. These socket and cross-context APIs are not needed
+// for local charts, and some are not covered by the ordinary request filter.
+const previewGuard = Buffer.from("<script>(()=>{for(const k of ['RTCPeerConnection','webkitRTCPeerConnection'," +
+  "'WebTransport','WebSocket','Worker','SharedWorker','BroadcastChannel','PresentationRequest']){" +
+  "Object.defineProperty(globalThis,k,{value:undefined,configurable:false,writable:false});}})();</script>");
+function guardedHtml(bytes) {
+  // Encoding must not prevent the leading guard from being parsed as markup.
+  new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const prefix = /^(?:\\xef\\xbb\\xbf)?[ \\r\\n\\t]*(?:<!doctype[^>]*>)?/i.exec(bytes.subarray(0, 1024).toString("latin1"))[0];
+  return Buffer.concat([bytes.subarray(0, prefix.length), previewGuard, bytes.subarray(prefix.length)]);
+}
 function inside(root, file) {
   const rel = path.relative(root, file);
   return (
     rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)
   );
 }
-async function resolveAsset(root, address) {
+async function resolveAsset(root, address, dynamic = false) {
   const u = new URL(address);
   if (
     u.protocol !== "af-local:" ||
@@ -49,22 +66,27 @@ async function resolveAsset(root, address) {
     if ((await fs.lstat(file)).isSymbolicLink()) return null;
   }
   const real = await fs.realpath(file);
-  const mime = types[path.extname(real).toLowerCase()];
+  const ext = path.extname(real).toLowerCase();
+  const mime = types[ext] || (dynamic && dynamicTypes[ext]);
   return inside(root, real) && mime ? { file: real, mime } : null;
 }
-async function serve(root, request) {
+async function serve(root, request, dynamic = false) {
   try {
     const asset =
-      request.method === "GET" && (await resolveAsset(root, request.url));
-    if (asset)
-      return new Response(await readLimited(asset.file, 64 * 1024 * 1024), {
+      request.method === "GET" && (await resolveAsset(root, request.url, dynamic));
+    if (asset) {
+      const bytes = await readLimited(asset.file, 64 * 1024 * 1024);
+      const html = dynamic && asset.mime === "text/html";
+      return new Response(html ? guardedHtml(bytes) : bytes, {
         headers: {
-          "Content-Type": asset.mime,
-          "Content-Security-Policy": csp,
+          "Content-Type": html ? "text/html; charset=utf-8" : asset.mime,
+          "Content-Security-Policy": dynamic ? dynamicCsp : csp,
+          "X-DNS-Prefetch-Control": "off",
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "no-store",
         },
       });
+    }
   } catch {}
   return new Response(null, { status: 403 });
 }

@@ -1,8 +1,8 @@
 # 이거 아니야 / NotThis
 
-[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.17/NotThis-1.0.1-rc.17-win-x64-setup.exe)
+[![Windows용 다운로드](docs/download-windows.svg)](https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.18/NotThis-1.0.1-rc.18-win-x64-setup.exe)
 
-**Windows 11 x64 · 1.0.1-rc.17 시험판 · 설치 파일(.exe)**
+**Windows 11 x64 · 1.0.1-rc.18 시험판 · 설치 파일(.exe)**
 
 화면에 번호를 찍고 AI에 어디를 어떻게 고칠지 전달하는 로컬 앱입니다. Windows에서는 왼쪽 위에 번호가 붙은 파란색·보라색 말풍선이 앱 아이콘입니다.
 
@@ -28,11 +28,12 @@
 | 파일 | 사용 조건 |
 | --- | --- |
 | PNG · JPG · JPEG | 한 장씩 엽니다. 긴 변 최대 16,384px, 전체 3,200만 픽셀입니다. |
-| HTML · HTM | HTML 미리보기를 확대·축소하고 현재 보이는 영역 또는 스크롤 밖을 포함한 전체 페이지를 캡처합니다. 스크립트, 원격 리소스, 페이지 이동, 팝업, 프레임, 심볼릭 링크는 차단합니다. |
+| HTML · HTM | HTML 미리보기를 확대·축소하고 현재 보이는 영역 또는 스크롤 밖을 포함한 전체 페이지를 캡처합니다. 기본 미리보기는 스크립트를 차단합니다. 신뢰하는 UTF-8 HTML 파일의 숫자·차트에 로컬 스크립트가 필요한 경우 **로컬 스크립트 실행**을 선택하세요. 같은 폴더 아래의 JS·JSON·CSV는 읽을 수 있지만 외부 서버·CDN, 페이지 이동, 팝업, 프레임, 심볼릭 링크는 차단합니다. 외부 API에 의존한 수치는 오프라인 HTML로 내보내야 보입니다. |
 | Markdown (.md) | UTF-8 텍스트를 화면으로 표시합니다. 링크·HTML 코드를 실행하지 않습니다. |
+| PowerPoint (.pptx) | Windows용 Microsoft PowerPoint가 설치돼 있어야 합니다. 슬라이드를 읽기 전용으로 이미지 변환한 뒤 왼쪽 목록에서 이동하며 메모합니다. 원본은 변경하지 않습니다. 암호·매크로·외부 연결·삽입된 활성 개체가 있는 파일은 지원하지 않습니다. 사내 실행 정책을 따릅니다. |
 | AFREVIEW | 기존 버전 1 프로젝트를 열어 편집합니다. 일반 이미지 외에는 주석 없는 화면 캡처가 저장 묶음의 원본입니다. |
 
-PDF·Word·PowerPoint 원본은 현재 지원하지 않습니다. 이전 마크업 노트 설치 파일은 [이전 릴리스](https://github.com/sangria-kim/NotThis/releases/tag/v1.0.0)에 남겨두었습니다.
+PDF·Word 및 구형 PowerPoint (.ppt)는 직접 열 수 없습니다. .ppt는 PowerPoint에서 .pptx로 저장해 주세요. 이전 마크업 노트 설치 파일은 [이전 릴리스](https://github.com/sangria-kim/NotThis/releases/tag/v1.0.0)에 남겨두었습니다.
 
 ## 개발과 검증
 

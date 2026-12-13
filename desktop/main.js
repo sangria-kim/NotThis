@@ -18,6 +18,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const {
   localPath,
+  resolveInputPath,
   jpegSize,
   validate,
   size,
@@ -27,6 +28,7 @@ const {
   MAX_BYTES,
 } = require("./model");
 const { serve } = require("./local-html");
+const { readSlides } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
 const { ID, windowIconPng, updateStartMenuLink } = require("./windows-shell");
@@ -41,7 +43,7 @@ if(process.platform==="win32"&&app.isPackaged){
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "af-local",
-    privileges: { standard: true, secure: true, supportFetchAPI: false },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
 ]);
 app.commandLine.appendSwitch("disable-background-networking");
@@ -62,10 +64,11 @@ const prefs = {
   webviewTag: false,
 };
 const filters = [
-  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","afreview"] },
+  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","afreview"] },
   { name:"이미지", extensions:["png","jpg","jpeg"] },
   { name:"HTML", extensions:["html","htm"] },
   { name:"Markdown", extensions:["md"] },
+  { name:"PowerPoint", extensions:["pptx"] },
   { name:"저장본", extensions:["afreview"] },
 ];
 function lockContents(wc) {
@@ -125,7 +128,8 @@ async function openHTML(file) {
     ses,
     (url) => url.startsWith("af-local://preview/") || url.startsWith("data:"),
   );
-  ses.protocol.handle("af-local", (req) => serve(root, req));
+  let dynamic = false;
+  ses.protocol.handle("af-local", (req) => serve(root, req, dynamic));
   const win = new BrowserWindow({
     parent: main,
     icon: windowsIcon,
@@ -153,6 +157,7 @@ async function openHTML(file) {
     },
   });
   lockContents(view.webContents);
+  view.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.contentView.addChildView(view);
   const layout = () => {
     const [width, height] = win.getContentSize();
@@ -160,7 +165,28 @@ async function openHTML(file) {
   };
   layout();
   win.on("resize", layout);
-  const current = { win, view, file, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false };
+  const url = "af-local://preview/" + encodeURIComponent(path.basename(file));
+  const current = {
+    win, view, file, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false,
+    async enableLocalScripts() {
+      if (dynamic) return true;
+      const wc = view.webContents;
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(await readLimited(file, 64 * 1024 * 1024));
+      } catch {
+        throw new Error("동적 미리보기를 사용하려면 로컬 HTML을 UTF-8로 저장해 주세요.");
+      }
+      dynamic = true;
+      try {
+        await wc.loadURL(url);
+        return true;
+      } catch (err) {
+        dynamic = false;
+        if (!wc.isDestroyed()) await wc.loadURL(url).catch(() => {});
+        throw err;
+      }
+    },
+  };
   preview = current;
   win.once("closed", () => {
     if (preview === current) preview = null;
@@ -170,9 +196,7 @@ async function openHTML(file) {
   });
   try {
     await win.loadFile(path.join(renderer, "preview.html"));
-    await view.webContents.loadURL(
-      "af-local://preview/" + encodeURIComponent(path.basename(file)),
-    );
+    await view.webContents.loadURL(url);
     if (preview !== current) throw new Error("미리보기 창이 닫혔습니다.");
     win.show();
     view.webContents.focus();
@@ -288,28 +312,19 @@ handle("choose", async () => {
   return res.canceled?null:res.filePaths[0];
 });
 handle("open", async (input) => {
-  check(
-    typeof input === "string" && input.trim() && !input.includes("\0"),
-    "파일 한 개의 경로를 입력해 주세요.",
-  );
-  const requested = input.trim().replace(/^"(.+)"$/, "$1");
-  check(path.isAbsolute(requested), "전체 파일 경로를 입력해 주세요.");
-  check(
-    !/^(?:\\\\|\/\/)/.test(requested),
-    "로컬 디스크에 저장된 파일을 선택해 주세요.",
-  );
-  const file = await fs.realpath(requested);
-  check(localPath(file), "로컬 디스크에 저장된 파일을 선택해 주세요.");
+  const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
+  check(ext !== ".ppt", "기존 .ppt는 PowerPoint에서 .pptx로 저장한 뒤 열어 주세요.");
   check(
-    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".afreview"].includes(
+    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".pptx", ".afreview"].includes(
       ext,
     ),
-    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown 또는 저장본를 열어 주세요.",
+    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PPTX 또는 저장본을 열어 주세요.",
   );
   if (ext === ".html" || ext === ".htm") return openHTML(file);
   const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
+  if (ext === ".pptx") return commitProject(newProject(file, "pptx", await readSlides(bytes, screenFor)));
   if(ext === ".md"){
     let text;
     try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
@@ -339,6 +354,10 @@ handle("open", async (input) => {
 });
 handle("capture", captureHTML, true);
 handle("previewZoom", zoomHTML, true);
+handle("previewLocalScripts", async () => {
+  check(preview && !preview.capturing, "캡처가 끝날 때까지 기다려 주세요.");
+  return preview.enableLocalScripts();
+}, true);
 let saveParent=null, writing=false;
 handle("saveDefaults", async () => {
   check(!writing,"저장이 끝날 때까지 기다려 주세요.");

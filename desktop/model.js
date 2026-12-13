@@ -2,6 +2,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
+const { fileURLToPath } = require("node:url");
 
 const MAX_AREA = 32_000_000;
 const MAX_BYTES = 200 * 1024 * 1024;
@@ -186,6 +187,41 @@ function localPath(file) {
     !/^(?:\\\\|\/\/)/.test(file)
   );
 }
+async function resolveInputPath(input) {
+  check(typeof input === "string" && input.trim() && !input.includes("\0"),
+    "파일 한 개의 경로를 입력해 주세요.");
+  let requested = input.trim().replace(/^"(.+)"$/, "$1");
+  const isFileUrl = /^file:/i.test(requested);
+  const asLocal = (file) => {
+    check(!file.includes("\0") && path.isAbsolute(file), "전체 파일 경로를 입력해 주세요.");
+    check(localPath(file), "로컬 디스크에 저장된 파일을 선택해 주세요.");
+    return file;
+  };
+  if (isFileUrl) {
+    let address;
+    try {
+      const u = new URL(requested);
+      if (u.hostname || u.search || u.hash) throw new Error("Not a local file address");
+      address = fileURLToPath(u);
+    } catch {
+      throw new Error("로컬 파일 주소를 확인해 주세요.");
+    }
+    requested = address;
+  }
+  asLocal(requested);
+  let real;
+  try {
+    real = await fs.realpath(requested);
+  } catch (err) {
+    // Prefer a real path containing literal percent signs. Only a missing
+    // path may use a one-time percent decoding fallback, never a remote URL.
+    if (isFileUrl || err.code !== "ENOENT" || !/%[A-Fa-f0-9]{2}/.test(requested)) throw err;
+    let decoded;
+    try { decoded = decodeURIComponent(requested); } catch { throw err; }
+    real = await fs.realpath(asLocal(decoded));
+  }
+  return asLocal(real);
+}
 async function sameFile(a, b) {
   if (!localPath(a) || !localPath(b)) return false;
   const normalize = (f) =>
@@ -220,6 +256,7 @@ async function writeAtomic(file, bytes, protectedPaths) {
 }
 module.exports = {
   localPath,
+  resolveInputPath,
   jpegSize,
   validate,
   size,

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'native/**'
+      - 'scripts/package.cjs'
       - 'scripts/windows-icon.cjs'
       - 'renderer/**'
       - 'tests/**'
