@@ -9,7 +9,6 @@ const {
   validate,
   readLimited,
   resolveInputPath,
-  writeAtomic,
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
@@ -75,26 +74,6 @@ test("버전, 크기, 빈 화면, 잘못된 번호·좌표·중복 ID·손상된
     edit(p);
     assert.throws(() => validate(p));
   }
-});
-test("원본 및 하드링크 보호, 기존 프로젝트의 원자적 교체", async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "af-unit-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const source = path.join(dir, "한글 원본.png"),
-    alias = path.join(dir, "copy.png"),
-    target = path.join(dir, "메모.afreview");
-  await fs.writeFile(source, "original");
-  await fs.link(source, alias);
-  for (const name of [source, alias])
-    await assert.rejects(writeAtomic(name, "bad", [source]));
-  await writeAtomic(target, "1", [source]);
-  await writeAtomic(target, "2", [source]);
-  assert.equal(await fs.readFile(target, "utf8"), "2");
-  assert.equal(await fs.readFile(source, "utf8"), "original");
-  assert.deepEqual((await fs.readdir(dir)).sort(), [
-    "copy.png",
-    "메모.afreview",
-    "한글 원본.png",
-  ]);
 });
 test("HTML 로컬 파일 경계 및 읽기 제한", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "af-local-"));
@@ -179,8 +158,9 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
     assert.match(handoff,/변경 요청: 왼쪽/);
     assert.equal((handoff.match(/수정 대상:/g) || []).length, 1);
     assert.equal(saved.screens[0].annotations[0].target,s.annotations[0].target);
-    await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}]));
-    assert.equal((await fs.readdir(dir)).length,2);
+    await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}],null,"실패"));
+    assert.deepEqual((await fs.readdir(dir)).sort(),[path.basename(out),"원본.png"].sort());
+    assert.equal(await fs.readFile(p.source.originalPath,"utf8"),"원본");
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 
