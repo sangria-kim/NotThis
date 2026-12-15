@@ -1,23 +1,16 @@
-/* Shared chrome and annotation colors. Opened documents keep their own colors. */
-:root {
-  --ink: #202348;
-  --muted: #555b7e;
-  --line: #d9dcf1;
-  --control-line: #bfc5e8;
-  --surface: #f7f7ff;
-  --pale: #eeedff;
-  --tint: #f2efff;
-  --blue: #3848c7;
-  --violet: #593bb7;
-  --accent-gradient: linear-gradient(115deg, var(--blue), var(--violet));
-  --accent-hover: #393497;
-  --focus: #6f62d6;
-  --canvas-surface: #e9ebfb;
-  --canvas-grid: #c8cdec;
-  --dark: #282454;
-  --badge-fill: #d4472f;
-  --badge-rim: #ffffff;
-  --badge-ink: #ffffff;
-  --annotation-fill: #5745bd;
-  --error: #a12d30;
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("./fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root{
+  --ink:#191c2e; --sub:#6b7089; --faint:#9aa0b8;
+  --line:#e3e5f0; --panel:#f7f8fc; --card:#fff;
+  --blue:#4f46e5; --purple:#7c3aed; --accent:#5b4be0;
+  --accent-soft:#eeebff; --danger:#e5484d;
+  --radius:14px;
+  --muted:var(--sub); --surface:var(--panel); --pale:var(--accent-soft);
+  --accent-gradient:linear-gradient(135deg,var(--blue),var(--purple));
+  --focus:var(--purple); --dark:#1d1f33; --error:#a12d30;
 }

@@ -80,7 +80,7 @@ function restrictSession(s, allow) {
   s.setPermissionRequestHandler((_wc, _p, reply) => reply(false));
   s.setPermissionCheckHandler(() => false);
   s.on("will-download", (e) => e.preventDefault());
-  s.webRequest.onBeforeRequest((req, cb) => cb({ cancel: !allow(req.url) }));
+  s.webRequest.onBeforeRequest((req, cb) => cb({ cancel: !allow(req.url, req) }));
 }
 function screenFor(bytes, label) {
   const img = nativeImage.createFromBuffer(bytes);
@@ -107,28 +107,47 @@ function decode(bytes, w, h) {
 function newProject(file, kind, screens) {
   return validate({
     version: 1,
-    source: { kind, name: path.basename(file), originalPath: file },
+    source: { kind, name: path.basename(file) },
     screens,
     activeId: screens[0].id,
   });
 }
-function commitProject(project) {
+// Keep only bytes from a user-opened file. Never read a path from an imported project on save.
+let original, pendingOriginal;
+ipcMain.on("opened", (e, id) => {
+  if (e.sender !== main?.webContents || e.senderFrame !== main.webContents.mainFrame) return;
+  original = id && pendingOriginal?.id === id ? pendingOriginal : null;
+  pendingOriginal = null;
   dirty = false;
-  return { project };
+});
+function withOriginal(result, file, bytes) {
+  const originalId = randomUUID();
+  pendingOriginal = {id:originalId, name:path.basename(file), bytes};
+  return {...result, originalId};
 }
 function closePreview() {
   if (preview && !preview.win.isDestroyed()) preview.win.destroy();
 }
-async function openHTML(file) {
+async function openHTML(file, address, remote = null) {
   closePreview();
-  const root = await fs.realpath(path.dirname(file));
+  const root = remote ? null : await fs.realpath(path.dirname(file));
   const ses = session.fromPartition("af-html-" + randomUUID());
-  restrictSession(
-    ses,
-    (url) => url.startsWith("af-local://preview/") || url.startsWith("data:"),
-  );
   let dynamic = false;
-  ses.protocol.handle("af-local", (req) => serve(root, req, dynamic));
+  if (remote) {
+    // A typed website gets an ephemeral, read-only preview. Never grant it local protocols.
+    restrictSession(ses, (url, req) => {
+      if (url.startsWith("data:")) return req.resourceType !== "mainFrame";
+      if (!URL.canParse(url)) return false;
+      const target = new URL(url);
+      return target.origin === remote.origin && !target.username && !target.password &&
+        req.method === "GET" && ["mainFrame","image","stylesheet","font"].includes(req.resourceType);
+    });
+  } else {
+    restrictSession(ses, url => url.startsWith("af-local://preview/") || url.startsWith("data:"));
+    ses.protocol.handle("af-local", (req) => serve(root, req, dynamic, (asset, bytes) => {
+      if (asset === file) current.originalHTML = bytes;
+    }));
+  }
   const win = new BrowserWindow({
     parent: main,
     icon: windowsIcon,
@@ -146,6 +165,7 @@ async function openHTML(file) {
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
+      javascript: !remote,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -164,10 +184,11 @@ async function openHTML(file) {
   };
   layout();
   win.on("resize", layout);
-  const url = "af-local://preview/" + encodeURIComponent(path.basename(file));
+  const url = remote ? remote.href : "af-local://preview/" + encodeURIComponent(path.basename(file));
   const current = {
-    win, view, file, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false,
+    win, view, file, address, remote, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false,
     async enableLocalScripts() {
+      check(!remote, "웹 주소에서는 스크립트를 실행할 수 없습니다.");
       if (dynamic) return true;
       const wc = view.webContents;
       try {
@@ -190,12 +211,20 @@ async function openHTML(file) {
   win.once("closed", () => {
     if (preview === current) preview = null;
     if (!view.webContents.isDestroyed()) view.webContents.close();
-    ses.protocol.unhandle("af-local");
+    if (!remote) ses.protocol.unhandle("af-local");
     if (main && !main.isDestroyed()) main.webContents.send("preview-closed");
   });
   try {
-    await win.loadFile(path.join(renderer, "preview.html"));
-    await view.webContents.loadURL(url);
+    await win.loadFile(path.join(renderer, "preview.html"), {query:{mode:remote ? "web" : "local"}});
+    const timeout = setTimeout(() => { if (!win.isDestroyed()) view.webContents.stop(); }, 30000);
+    try {
+      await view.webContents.loadURL(url);
+    } catch (err) {
+      if (remote) throw new Error("웹 페이지를 열 수 없습니다. 리디렉션이 없는 최종 주소를 확인해 주세요.");
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
     if (preview !== current) throw new Error("미리보기 창이 닫혔습니다.");
     win.show();
     view.webContents.focus();
@@ -269,7 +298,11 @@ async function captureHTML(scope) {
     const screen = screenFor(bytes, full ? "전체 화면" : "현재 화면");
     screen.capture = capture;
     const project = newProject(file, "html", [screen]);
-    main.webContents.send("captured", commitProject(project));
+    if (current.address) project.source.address = current.address;
+    check(current.remote || current.originalHTML, "원본 HTML을 읽지 못했습니다.");
+    const result = current.remote ? {project}
+      : withOriginal({project}, file, current.originalHTML);
+    main.webContents.send("captured", result);
     win.destroy();
     return true;
   } finally {
@@ -310,7 +343,46 @@ handle("choose", async () => {
   const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters,defaultPath:await defaultFolder("samples")});
   return res.canceled?null:res.filePaths[0];
 });
-handle("open", async (input) => {
+function openImage(bytes, name) {
+  const png = path.extname(name).toLowerCase() === ".png";
+  check(
+    png
+      ? bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+      : bytes[0] === 255 && bytes[1] === 216,
+    "이미지 형식과 파일 확장자가 일치하지 않습니다.",
+  );
+  if (png && bytes.length >= 24)
+    size(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
+  if (!png) jpegSize(bytes);
+  return withOriginal({project:newProject(name, "image", [screenFor(bytes, name)])}, name, bytes);
+}
+async function openWebImage(remote) {
+  const base = remote.pathname.split("/").pop();
+  const name = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(base) || base.length > 180
+    ? "image" + path.extname(base) : base;
+  const response = await fetch(remote, {
+    redirect: "error", credentials: "omit", signal: AbortSignal.timeout(30000),
+  }).catch(() => null);
+  check(response?.ok && response.body, "이미지를 열 수 없습니다. 이미지의 최종 주소를 확인해 주세요.");
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    check(length <= MAX_BYTES, "이미지가 200MB를 초과했습니다.");
+    chunks.push(chunk);
+  }
+  return openImage(Buffer.concat(chunks), name);
+}
+handle("open", async (input, typed) => {
+  const address = typed === true ? input : undefined;
+  if (address && /^https?:\/\//i.test(address)) {
+    let remote;
+    try { remote = new URL(address); }
+    catch { throw new Error("웹 주소를 확인해 주세요."); }
+    check(!remote.username && !remote.password && address.length <= 32767, "로그인 정보가 없는 웹 주소를 입력해 주세요.");
+    if (/\.(png|jpe?g)$/i.test(remote.pathname)) return openWebImage(remote);
+    return openHTML(remote.hostname, address, remote);
+  }
   const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
@@ -321,14 +393,14 @@ handle("open", async (input) => {
     ),
     "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PPTX 또는 저장본을 열어 주세요.",
   );
-  if (ext === ".html" || ext === ".htm") return openHTML(file);
+  if (ext === ".html" || ext === ".htm") return openHTML(file, address);
   const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
-  if (ext === ".pptx") return commitProject(newProject(file, "pptx", await readSlides(bytes, screenFor)));
+  if (ext === ".pptx") return {project:newProject(file, "pptx", await readSlides(bytes, screenFor))};
   if(ext === ".md"){
     let text;
     try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
     catch { throw new Error("Markdown 파일을 UTF-8로 저장한 뒤 다시 열어 주세요."); }
-    return {markdown:{name,text}};
+    return withOriginal({markdown:{name,text}}, file, bytes);
   }
   if (ext === ".afreview") {
     let p;
@@ -337,19 +409,9 @@ handle("open", async (input) => {
     } catch {
       throw new Error("프로젝트 파일이 손상되었습니다.");
     }
-    return commitProject(validate(p, decode));
+    return {project:validate(p, decode), reopened:true};
   }
-  const png = ext === ".png";
-  check(
-    png
-      ? bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
-      : bytes[0] === 255 && bytes[1] === 216,
-    "이미지 형식과 파일 확장자가 일치하지 않습니다.",
-  );
-  if (png && bytes.length >= 24)
-    size(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
-  if (!png) jpegSize(bytes);
-  return commitProject(newProject(file, "image", [screenFor(bytes, name)]));
+  return openImage(bytes, name);
 });
 handle("capture", captureHTML, true);
 handle("previewZoom", zoomHTML, true);
@@ -377,7 +439,7 @@ handle("save", async (p, images, name) => {
   const parent=saveParent;
   writing=true;
   try {
-    const folder=await writeBundle(parent,p,images,decode,name);
+    const folder=await writeBundle(parent,p,images,decode,name,original);
     saveParent=null;
     let copied=false;
     try {
@@ -408,7 +470,7 @@ app.whenReady().then(async () => {
   main = new BrowserWindow({
     width: 1280,
     height: 840,
-    minWidth: 840,
+    minWidth: 540,
     minHeight: 570,
     backgroundColor: "#f7f7ff",
     icon: windowsIcon,

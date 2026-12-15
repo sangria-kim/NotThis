@@ -1,4 +1,8 @@
 "use strict";
+if (new URLSearchParams(location.search).get("mode") === "web") {
+  document.getElementById("localScripts").hidden = true;
+  document.getElementById("scriptStatus").textContent = "웹 미리보기 · 스크립트 차단";
+}
 const controls = [...document.querySelectorAll("button")];
 async function perform(operation, onSuccess) {
   for (const button of controls) button.disabled = true;
