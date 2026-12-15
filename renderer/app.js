@@ -60,10 +60,6 @@
     $("home").hidden = mode !== "home";
     $("workspace").hidden = mode === "home";
     syncHeader();
-    if (mode !== "home") {
-      layout();
-      paint();
-    }
   }
   function layout() {
     const s = screen();
@@ -185,12 +181,13 @@
     if(width&&height)draw.paint(canvas,image,list,mode==="edit"?selected:null,{width,height,preview:gesture?.region});
 
   }
-  async function showScreen() {
-    const s = screen(),
-      key = ++loadKey,
+  async function showScreen(nextImage) {
+    const s = screen(), key = ++loadKey;
+    if (!nextImage) {
       nextImage = new Image();
-    nextImage.src = s.png;
-    await nextImage.decode();
+      nextImage.src = s.png;
+      await nextImage.decode();
+    }
     if (key !== loadKey) return;
     image = nextImage;
     selected = null;
@@ -209,7 +206,6 @@
     }
     layout();
     renderNotes();
-    paint();
   }
   async function accept(result) {
     if (result?.markdown) {
@@ -257,7 +253,7 @@
       return page;
     }) : []));
     show("edit");
-    await showScreen();
+    await showScreen(opened);
     requestAnimationFrame(() => { if (!waiting) canvas.focus({preventScroll:true}); });
   }
   async function open(file) {

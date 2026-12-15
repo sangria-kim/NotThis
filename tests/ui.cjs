@@ -132,7 +132,29 @@ async function run() {
       }, inputElem);
       await button("busy").waitFor({ state: "hidden" });
     }
-    await drop(input);
+    await page.evaluate(() => {
+      const original = Image.prototype.decode;
+      window.decodeProbe = { calls: 0, reject: false, original };
+      Image.prototype.decode = function () {
+        window.decodeProbe.calls++;
+        if (window.decodeProbe.reject) return Promise.reject(new Error("이미지 디코딩 시험"));
+        return original.call(this);
+      };
+    });
+    try {
+      await drop(input);
+      assert.equal(await page.evaluate(() => window.decodeProbe.calls), 1);
+      await page.evaluate(() => { window.decodeProbe.reject = true; });
+      await drop(jpg);
+      assert.match(await button("toastText").textContent(), /이미지 디코딩 시험/);
+      assert.equal(await button("fileName").textContent(), "sample.png");
+      assert.ok(await button("workspace").isVisible());
+    } finally {
+      await page.evaluate(() => {
+        Image.prototype.decode = window.decodeProbe.original;
+        delete window.decodeProbe;
+      });
+    }
     const headings=await page.locator(".workgrid .panel-head").evaluateAll(nodes=>nodes.map(el=>{
       const h=el.querySelector("h2"), text=getComputedStyle(h), panel=getComputedStyle(el);
       return {

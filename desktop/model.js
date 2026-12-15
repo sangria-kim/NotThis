@@ -1,7 +1,6 @@
 "use strict";
 const path = require("node:path");
 const fs = require("node:fs/promises");
-const { randomUUID } = require("node:crypto");
 const { fileURLToPath } = require("node:url");
 
 const MAX_AREA = 32_000_000;
@@ -222,38 +221,6 @@ async function resolveInputPath(input) {
   }
   return asLocal(real);
 }
-async function sameFile(a, b) {
-  if (!localPath(a) || !localPath(b)) return false;
-  const normalize = (f) =>
-    process.platform === "win32"
-      ? path.resolve(f).toLowerCase()
-      : path.resolve(f);
-  if (normalize(a) === normalize(b)) return true;
-  try {
-    const [x, y] = await Promise.all([
-      fs.stat(a, { bigint: true }),
-      fs.stat(b, { bigint: true }),
-    ]);
-    return x.dev === y.dev && x.ino === y.ino;
-  } catch {
-    return false;
-  }
-}
-async function writeAtomic(file, bytes, protectedPaths) {
-  check(localPath(file), "로컬 디스크의 저장 위치를 선택해 주세요.");
-  for (const p of protectedPaths)
-    check(
-      !(await sameFile(p, file)),
-      "원본과 다른 위치 또는 이름으로 저장해 주세요.",
-    );
-  const temp = path.join(path.dirname(file), ".af-" + randomUUID() + ".tmp");
-  try {
-    await fs.writeFile(temp, bytes, { flag: "wx" });
-    await fs.rename(temp, file);
-  } finally {
-    await fs.rm(temp, { force: true }).catch(() => {});
-  }
-}
 module.exports = {
   localPath,
   resolveInputPath,
@@ -262,8 +229,6 @@ module.exports = {
   size,
   pngData,
   readLimited,
-  sameFile,
-  writeAtomic,
   check,
   MAX_BYTES,
   PREFIX,

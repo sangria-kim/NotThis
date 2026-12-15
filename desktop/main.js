@@ -24,7 +24,6 @@ const {
   size,
   readLimited,
   check,
-  pngData,
   MAX_BYTES,
 } = require("./model");
 const { serve } = require("./local-html");
@@ -113,9 +112,9 @@ function newProject(file, kind, screens) {
     activeId: screens[0].id,
   });
 }
-function commitProject(project, file = null) {
+function commitProject(project) {
   dirty = false;
-  return { project, restored: !!file };
+  return { project };
 }
 function closePreview() {
   if (preview && !preview.win.isDestroyed()) preview.win.destroy();
@@ -338,7 +337,7 @@ handle("open", async (input) => {
     } catch {
       throw new Error("프로젝트 파일이 손상되었습니다.");
     }
-    return commitProject(validate(p, decode), file);
+    return commitProject(validate(p, decode));
   }
   const png = ext === ".png";
   check(
