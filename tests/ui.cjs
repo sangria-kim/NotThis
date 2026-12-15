@@ -64,6 +64,11 @@ async function run() {
       w.on("dialog", d => { if (d.type() === "alert") {console.error(d.message());return d.dismiss();} });
       w.on("pageerror", err=>console.error(err));
     });
+    if (process.env.AF_TEST_NARROW === "1") {
+      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(640,570));
+      await page.waitForFunction(() => innerWidth <= 640);
+    }
+    console.log("Editor viewport", await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]));
     assert.equal(await page.title(),"이거 아니야");
     if (process.platform === "win32" && process.env.CI === "true") {
       const hwnd = await app.evaluate(({BrowserWindow}) =>
@@ -176,6 +181,12 @@ async function run() {
     console.log("PASS 주소창, 도구, 피드백 패널과 저장 버튼");
     const can = button("canvas");
     const at = async (x, y) => {
+      // At 2× scale a Windows runner may start in the stacked layout.
+      // Focusing a memo scrolls the canvas away. Bring the panel back before measuring.
+      await button("viewport").evaluate(el => {
+        if (matchMedia("(max-width:920px)").matches)
+          el.scrollIntoView({block:"center",container:"nearest"});
+      });
       const r = await can.boundingBox();
       return { x: r.x + r.width * x, y: r.y + r.height * y };
     };
