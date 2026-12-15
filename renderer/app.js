@@ -244,7 +244,7 @@
     image = null;
     dirty(false);
     $("toast").hidden = true;
-    if (address && !result.reopened) p.source.address = address.replace(/^"(.+)"$/, "$1");
+    if (address && !result.reopened && !p.source.address) p.source.address = address.replace(/^"(.+)"$/, "$1");
     $("filePath").value = p.source.address || "";
     $("fileChip").hidden = false;
     $("fileChip").title = p.source.address || p.source.name;
