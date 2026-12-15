@@ -43,6 +43,14 @@ try {
     fs.cpSync(path.join(root, item), path.join(resources, item), {
       recursive: true,
     });
+  // Include only the offline browser bundles and their notices, not the dev tree.
+  const {libraries} = require("../desktop/offline-charts");
+  for (const [library, files] of Object.entries(libraries)) {
+    for (const file of files) {
+      const relative = path.join("node_modules",library,file);
+      fs.cpSync(path.join(root,relative),path.join(resources,relative),{recursive:true});
+    }
+  }
   const samples = path.join(temp, "samples");
   fs.mkdirSync(samples);
   for (const file of ["sample.png", "sample.jpg", "sample.html", "sample.css", "sample.md", "sample.pptx"])

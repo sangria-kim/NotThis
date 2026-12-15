@@ -27,6 +27,8 @@ const {
   MAX_BYTES,
 } = require("./model");
 const { serve } = require("./local-html");
+const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
+const {hasScripts, waitForRender} = require("./preview-render");
 const { readSlides } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
@@ -70,11 +72,13 @@ const filters = [
   { name:"PowerPoint", extensions:["pptx"] },
   { name:"저장본", extensions:["afreview"] },
 ];
-function lockContents(wc) {
+function lockContents(wc, allowRedirect) {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("will-attach-webview", (e) => e.preventDefault());
   wc.on("will-navigate", (e) => e.preventDefault());
-  wc.on("will-redirect", (e) => e.preventDefault());
+  wc.on("will-redirect", e => {
+    if (!e.isMainFrame || !allowRedirect?.(e.url)) e.preventDefault();
+  });
 }
 function restrictSession(s, allow) {
   s.setPermissionRequestHandler((_wc, _p, reply) => reply(false));
@@ -137,9 +141,7 @@ async function openHTML(file, address, remote = null) {
     // A typed website gets an ephemeral, read-only preview. Never grant it local protocols.
     restrictSession(ses, (url, req) => {
       if (url.startsWith("data:")) return req.resourceType !== "mainFrame";
-      if (!URL.canParse(url)) return false;
-      const target = new URL(url);
-      return target.origin === remote.origin && !target.username && !target.password &&
+      return previewTarget(remote, url) &&
         req.method === "GET" && ["mainFrame","image","stylesheet","font"].includes(req.resourceType);
     });
   } else {
@@ -175,7 +177,29 @@ async function openHTML(file, address, remote = null) {
       disableDialogs: true,
     },
   });
-  lockContents(view.webContents);
+  let blockedRedirect = false;
+  lockContents(view.webContents, url => {
+    if (remote && previewTarget(remote,url)) return true;
+    blockedRedirect = true;
+    return false;
+  });
+  // Surface missing dependencies without copying document text or URLs into the toolbar.
+  let renderIssue = "";
+  function warn(message) {
+    if (renderIssue || win.isDestroyed()) return;
+    renderIssue = message;
+    win.webContents.send("preview-issue", message);
+  }
+  win.webContents.on("did-finish-load", () => {
+    if (renderIssue) win.webContents.send("preview-issue", renderIssue);
+  });
+  view.webContents.on("console-message", ({level, message}) => {
+    if (!dynamic || level !== "error") return;
+    if (/violates.*(?:script-src|connect-src)|Refused to (?:load the script|connect to)/i.test(message))
+      warn("외부 스크립트·데이터 차단");
+    else if (/Failed to load resource.*403/i.test(message)) warn("연결된 파일 확인 필요");
+    else if (/Uncaught/.test(message)) warn("스크립트 오류 · 수치 확인 필요");
+  });
   view.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.contentView.addChildView(view);
   const layout = () => {
@@ -187,6 +211,7 @@ async function openHTML(file, address, remote = null) {
   const url = remote ? remote.href : "af-local://preview/" + encodeURIComponent(path.basename(file));
   const current = {
     win, view, file, address, remote, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false,
+    get dynamic() { return dynamic; },
     async enableLocalScripts() {
       check(!remote, "웹 주소에서는 스크립트를 실행할 수 없습니다.");
       if (dynamic) return true;
@@ -199,6 +224,7 @@ async function openHTML(file, address, remote = null) {
       dynamic = true;
       try {
         await wc.loadURL(url);
+        if (win.isVisible()) await waitForRender(wc);
         return true;
       } catch (err) {
         dynamic = false;
@@ -220,12 +246,30 @@ async function openHTML(file, address, remote = null) {
     try {
       await view.webContents.loadURL(url);
     } catch (err) {
-      if (remote) throw new Error("웹 페이지를 열 수 없습니다. 리디렉션이 없는 최종 주소를 확인해 주세요.");
+      if (blockedRedirect) throw new Error("다른 사이트로 이동하는 링크입니다. 문서의 최종 주소를 입력하거나 로그인한 브라우저에서 열어 주세요.");
+      if (remote) throw new Error("웹 페이지를 열 수 없습니다. 주소와 사내망 연결을 확인해 주세요.");
       throw err;
     } finally {
       clearTimeout(timeout);
     }
     if (preview !== current) throw new Error("미리보기 창이 닫혔습니다.");
+    if (!remote && await hasScripts(view.webContents)) {
+      const {response} = await dialog.showMessageBox(main, {
+        type:"question", title:"HTML 미리보기",
+        message:"이 HTML의 수치와 차트를 표시할까요?",
+        detail:path.basename(file) + "\n신뢰하는 파일인 경우에만 허용하세요. 문서와 같은 폴더 아래의 스크립트와 데이터를 읽습니다. 외부 연결은 차단됩니다.",
+        buttons:["수치와 차트 표시", "정적 화면만 보기"], defaultId:0, cancelId:1,
+      });
+      if (response === 0) {
+        try {
+          await current.enableLocalScripts();
+          await win.loadFile(path.join(renderer,"preview.html"), {query:{mode:"dynamic"}});
+        } catch {
+          if (win.isDestroyed()) throw new Error("미리보기 창이 닫혔습니다.");
+          warn("동적 표시 실패 · 정적 미리보기");
+        }
+      }
+    }
     win.show();
     view.webContents.focus();
     return { preview: true };
@@ -276,6 +320,7 @@ async function captureHTML(scope) {
   const { view, file, win } = current;
   const wc = view.webContents;
   try {
+    if (current.dynamic) await waitForRender(wc, scope === "full");
     const { pixelRatio, ...visible } = await wc.executeJavaScriptInIsolatedWorld(1001, [{
       code: "({x:window.scrollX,y:window.scrollY,width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio})",
     }]);
@@ -375,13 +420,16 @@ async function openWebImage(remote) {
 }
 handle("open", async (input, typed) => {
   const address = typed === true ? input : undefined;
-  if (address && /^https?:\/\//i.test(address)) {
-    let remote;
-    try { remote = new URL(address); }
-    catch { throw new Error("웹 주소를 확인해 주세요."); }
-    check(!remote.username && !remote.password && address.length <= 32767, "로그인 정보가 없는 웹 주소를 입력해 주세요.");
-    if (/\.(png|jpe?g)$/i.test(remote.pathname)) return openWebImage(remote);
-    return openHTML(remote.hostname, address, remote);
+  const remote = parseWebAddress(address);
+  if (remote) {
+    const source = readableAddress(remote.href);
+    check(source.length <= 32767, "웹 주소가 너무 깁니다.");
+    if (/\.(png|jpe?g)$/i.test(remote.pathname)) {
+      const result = await openWebImage(remote);
+      result.project.source.address = source;
+      return result;
+    }
+    return openHTML(remote.hostname, source, remote);
   }
   const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),

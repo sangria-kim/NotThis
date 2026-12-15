@@ -23,7 +23,19 @@ async function run() {
   const before = await Promise.all([input, jpg].map(sha));
   let requests = 0;
   const remoteImage = await fs.readFile(input);
+  const wikiTitle = encodeURIComponent("한글") + "+" + encodeURIComponent("매출");
+  const wikiPath = "/display/TEAM/" + wikiTitle + "?key=a%2Fb";
+  const visited = [];
   const server = http.createServer((req, res) => {
+    visited.push(req.url);
+    if (req.url === "/x/short") {
+      res.writeHead(302,{Location:wikiPath});
+      return res.end();
+    }
+    if (req.url === wikiPath) {
+      res.setHeader("content-type","text/html; charset=utf-8");
+      return res.end("<title>한글 매출</title><h1>12,345</h1>");
+    }
     if (req.url === "/image.png") {
       res.setHeader("content-type", "image/png");
       return res.end(remoteImage);
@@ -415,6 +427,17 @@ async function run() {
     assert.equal(md.project.source.kind,"markdown");
     assert.ok((await fs.readFile(path.join(md.dir,"feedback.md"),"utf8")).includes(md.project.source.address));
     console.log("PASS 주소 입력, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown");
+    await app.evaluate(({dialog}) => {
+      globalThis.scriptPrompts = [];
+      const original = dialog.showMessageBox.bind(dialog);
+      globalThis.allowScripts = false;
+      dialog.showMessageBox = async (...args) => {
+        const options = args.at(-1);
+        if (options.buttons?.[0] !== "수치와 차트 표시") return original(...args);
+        globalThis.scriptPrompts.push(options.message);
+        return {response:globalThis.allowScripts ? 0 : 1};
+      };
+    });
     async function htmlCapture(scroll, full = false) {
       const previousCanvas=await can.evaluate(el=>el.toDataURL());
       const newWindow = app.waitForEvent("window", (p) => p !== page);
@@ -510,7 +533,7 @@ async function run() {
     assert.equal(await dynamicView('document.body.dataset.inline ?? null'),null);
     dynamicPopup.once("dialog", d=>d.accept());
     await dynamicPopup.getByRole("button",{name:"로컬 스크립트 실행"}).click();
-    await dynamicPopup.getByText("로컬 동적 미리보기",{exact:true}).waitFor();
+    await dynamicPopup.getByText("외부 스크립트·데이터 차단",{exact:true}).waitFor();
     const metrics = await dynamicView(`(async()=>{for(let i=0;i<100 && !/^137$/.test(document.querySelector("#total").textContent);i++){
       await new Promise(r=>setTimeout(r,20));
     } return [document.querySelector("#total").textContent,document.body.dataset.inline,
@@ -520,6 +543,55 @@ async function run() {
     await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
     await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.html");
     console.log("PASS 기본 스크립트 차단, 확인한 로컬 JS·JSON 실제 수치 표시, 외부 요청·Node·IPC·소켓 차단");
+    assert.ok((await app.evaluate(() => globalThis.scriptPrompts)).includes("이 HTML의 수치와 차트를 표시할까요?"));
+    await app.evaluate(() => { globalThis.allowScripts = true; });
+    const dashboard = path.join(dir,"한글 보고서.html");
+    await fs.writeFile(path.join(dir,"수량.csv"),"value\n421");
+    await fs.writeFile(dashboard, String.raw`<!doctype html><meta charset="utf-8">
+      <style>body{margin:0}section{height:1800px}p{margin:0;height:180px}</style>
+      <section><strong id="metric">—</strong>
+        <canvas id="bars" width="250" height="180"></canvas>
+        <div id="line" style="width:250px;height:180px"></div>
+      </section><p id="bottom">—</p>
+      <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+      <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+      <script type="module">
+        const rows = await (await fetch("./수량.csv")).text();
+        document.querySelector("#metric").textContent = rows.split("\n")[1];
+        window.barsChart = new Chart(document.getElementById("bars"), {
+          type:"bar", data:{labels:["수량"], datasets:[{data:[421]}]}, options:{animation:false,responsive:false}
+        });
+        window.lineChart = echarts.init(document.getElementById("line"));
+        window.lineChart.setOption({animation:false,xAxis:{type:"category",data:["월","화"]},
+          yAxis:{type:"value"},series:[{type:"line",data:[77,89]}]});
+        new IntersectionObserver(entries => {
+          if(entries[0].isIntersecting) setTimeout(()=>{
+            const p = document.querySelector("#bottom");
+            p.textContent = "9,876"; p.style.background = "#137a52";
+          }, 180);
+        }).observe(document.querySelector("#bottom"));
+      </script>`);
+    const dashboardWindow = app.waitForEvent("window", p => p !== page);
+    await open(dashboard);
+    const chartPopup = await dashboardWindow;
+    await chartPopup.getByText("로컬 동적 미리보기").waitFor();
+    assert.equal(await dynamicView('document.querySelector("#metric").textContent'), "421");
+    assert.deepEqual(await dynamicView('[window.barsChart.data.datasets[0].data[0], ...window.lineChart.getOption().series[0].data]'),[421,77,89]);
+    assert.equal(await dynamicView('document.querySelector("#bottom").textContent'), "—");
+    await chartPopup.locator("#captureFull").click();
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent==="한글 보고서.html");
+    const report = await save();
+    const green = await app.evaluate(({nativeImage}, data) => {
+      const image = nativeImage.createFromDataURL(data);
+      const {width,height} = image.getSize();
+      const offset = ((height-40)*width+100)*4;
+      return [...image.toBitmap().subarray(offset,offset+3)].reverse();
+    }, report.project.screens[0].png);
+    assert.ok([19,122,82].every((n,i)=>Math.abs(n-green[i])<10), JSON.stringify(green));
+    assert.equal(await sha(dashboard), await sha(path.join(report.dir,"original","한글 보고서.html")));
+    assert.equal(requests, 0);
+    console.log("PASS 열 때 동적 표시 선택, CSV 수치, 스크롤 아래 늦게 나타나는 수치의 전체 캡처");
+
     const webWindow = app.waitForEvent("window", p => p !== page);
     await pathBox.fill(host + "/review");
     await page.locator(".btn-go").click();
@@ -543,6 +615,22 @@ async function run() {
     const webImage = await save();
     assert.equal(webImage.project.screens[0].width,640);
     assert.equal(await sha(path.join(webImage.dir,"original","image.png")),before[0]);
+    for (const input of [encodeURIComponent(host + wikiPath), host + "/x/short", host + "/display/TEAM/" + encodeURIComponent(wikiTitle).replace("%2B","+") + "?key=a%2Fb"]) {
+      const next = app.waitForEvent("window", p=>p!==page);
+      await pathBox.fill(input);
+      await pathBox.press("Enter");
+      const popup = await next;
+      await button("busy").waitFor({state:"hidden"});
+      assert.equal(visited.at(-1),wikiPath);
+      assert.equal(await app.evaluate(({webContents}) =>
+        webContents.getAllWebContents().find(w=>w.getURL().includes("/display/TEAM/"))?.getTitle()), "한글 매출");
+      const expected = input.includes("/x/short") ? input : host + "/display/TEAM/한글+매출?key=a%2Fb";
+      await Promise.all([popup.waitForEvent("close"), popup.locator("#capture").click()]);
+      await page.waitForFunction(value => document.getElementById("busy").hidden &&
+        document.getElementById("fileChip").title === value, expected);
+      assert.equal(await pathBox.inputValue(),expected);
+    }
+    console.log("PASS 인코딩된 한글 링크 및 같은 사이트의 짧은 주소 이동");
     const multi=structuredClone(project);
     multi.source={kind:"pptx",name:"가상 슬라이드.pptx"};
     const first=multi.screens[0];

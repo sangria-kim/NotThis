@@ -2,6 +2,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { readLimited } = require("./model");
+const {localizeCharts, chartBytes} = require("./offline-charts");
 const types = {
   ".html": "text/html",
   ".htm": "text/html",
@@ -25,7 +26,7 @@ const dynamicTypes = {
   ".csv": "text/csv",
 };
 const dynamicCsp = csp.replace("script-src 'none'", "script-src 'self' 'unsafe-inline'")
-  + "; connect-src 'self'; worker-src 'none'; sandbox allow-scripts allow-same-origin";
+  + "; connect-src 'self' data:; worker-src 'none'; sandbox allow-scripts allow-same-origin";
 // Run before document code. These socket and cross-context APIs are not needed
 // for local charts, and some are not covered by the ordinary request filter.
 const previewGuard = Buffer.from("<script>(()=>{for(const k of ['RTCPeerConnection','webkitRTCPeerConnection'," +
@@ -33,8 +34,9 @@ const previewGuard = Buffer.from("<script>(()=>{for(const k of ['RTCPeerConnecti
   "Object.defineProperty(globalThis,k,{value:undefined,configurable:false,writable:false});}})();</script>");
 function guardedHtml(bytes) {
   // Encoding must not prevent the leading guard from being parsed as markup.
-  new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const prefix = /^(?:\\xef\\xbb\\xbf)?[ \\r\\n\\t]*(?:<!doctype[^>]*>)?/i.exec(bytes.subarray(0, 1024).toString("latin1"))[0];
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM:true }).decode(bytes);
+  bytes = Buffer.from(localizeCharts(text));
+  const prefix = /^(?:\xef\xbb\xbf)?[ \r\n\t]*(?:<!doctype[^>]*>)?/i.exec(bytes.subarray(0, 1024).toString("latin1"))[0];
   return Buffer.concat([bytes.subarray(0, prefix.length), previewGuard, bytes.subarray(prefix.length)]);
 }
 function inside(root, file) {
@@ -72,8 +74,10 @@ async function resolveAsset(root, address, dynamic = false) {
 }
 async function serve(root, request, dynamic = false, onRead) {
   try {
-    const asset =
-      request.method === "GET" && (await resolveAsset(root, request.url, dynamic));
+    if (request.method !== "GET") return new Response(null, {status:403});
+    const chart = dynamic && await chartBytes(request.url);
+    if (chart) return new Response(chart, {headers:{"Content-Type":"text/javascript","Cache-Control":"no-store"}});
+    const asset = await resolveAsset(root, request.url, dynamic);
     if (asset) {
       const bytes = await readLimited(asset.file, 64 * 1024 * 1024);
       if (asset.mime === "text/html") onRead?.(asset.file, bytes);

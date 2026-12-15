@@ -299,3 +299,61 @@ test("전체 지시와 출처 제한, 영역 좌표 백분율", async () => {
   const {coordinates} = require("../renderer/feedback");
   assert.equal(coordinates({type:"region",points:[{x:.25,y:.17},{x:.58,y:.56}]}),"25%, 17% · 33%×39%");
 });
+
+test("한글 위키 주소의 일반·인코딩·이중 인코딩 입력과 예약 문자를 구분한다", () => {
+  const {parseWebAddress, readableAddress} = require("../desktop/web-address");
+  const page = "https://wiki.example.test/display/TEAM/연간+매출%2F비용?title=검토&token=a%2Fb%3D#요약";
+  const encoded = new URL(page).href;
+  const twice = encoded.replace(/%E[A-D](?:%[89AB][\dA-F]){2}/gi, s => s.replaceAll("%","%25"));
+  for (const input of [page, encoded, twice, encodeURIComponent(encoded), encodeURIComponent(encodeURIComponent(page)),
+    "<"+encoded+">", '"'+encoded+'"']) {
+    const url = parseWebAddress(input);
+    assert.equal(url.href, encoded);
+    assert.equal(readableAddress(url.href),page);
+  }
+  const title = encodeURIComponent(encodeURIComponent("기획 보고서"));
+  assert.equal(parseWebAddress("https://wiki.example.test/display/TEAM/" + title).pathname,
+    "/display/TEAM/" + encodeURIComponent("기획 보고서"));
+  const nested = "https://wiki.example.test/page?returnUrl=" + encodeURIComponent(encoded);
+  assert.equal(parseWebAddress(nested).href, nested);
+  assert.equal(parseWebAddress("file:///tmp/한글.html"), null);
+  assert.equal(parseWebAddress("C:\\한글\\test.html"), null);
+  assert.throws(()=>parseWebAddress("https%3A%2F%2Fuser%3Apw%40example.test"),/로그인/);
+  assert.throws(()=>parseWebAddress("https%3A%2F%2Fexample.test%5%d"),/인코딩/);
+});
+
+test("문서 이동은 같은 출처의 HTTP(S) 주소로만 허용한다", () => {
+  const {parseWebAddress,previewTarget} = require("../desktop/web-address");
+  const url = parseWebAddress("https://wiki.example.test/x/short");
+  assert.ok(previewTarget(url,"https://wiki.example.test/display/TEAM/한글"));
+  for (const next of ["https://wiki.example.test.evil.test/", "http://wiki.example.test/",
+    "https://wiki.example.test:444/", "https://user@wiki.example.test", "file:///tmp/doc",
+    "af-local://preview/index.html","data:text/html,hello","not a url"]) {
+    assert.equal(previewTarget(url,next),false);
+  }
+});
+
+test("승인한 HTML에서만 호환되는 차트 스크립트를 로컬로 대체하고 원본은 유지한다", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"notthis-chart-"));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const root = await fs.realpath(dir);
+  const code = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>' +
+    '<script src="https://unpkg.com/echarts@5/dist/echarts.min.js"></script>' +
+    '<script src="https://cdn.jsdelivr.net/npm/chart.js@2"></script>' +
+    '<script integrity="abc" src="https://cdn.jsdelivr.net/npm/chart.js"></script>' +
+    '<script src="https://example.test/npm/chart.js"></script>';
+  await fs.writeFile(path.join(root,"demo.html"),code);
+  const request = {method:"GET",url:"af-local://preview/demo.html"};
+  assert.equal(await (await serve(root,request)).text(),code);
+  const response = await serve(root,request,true);
+  assert.doesNotMatch(response.headers.get("Content-Security-Policy"),/https:/);
+  const text = await response.text();
+  assert.ok(text.includes('src="af-local://preview/.notthis-libs/chart.js"'));
+  assert.ok(text.includes('src="af-local://preview/.notthis-libs/echarts"'));
+  assert.ok(text.endsWith(code.slice(code.indexOf('<script src="https://cdn.jsdelivr.net/npm/chart.js@2'))));
+  assert.equal(await fs.readFile(path.join(root,"demo.html"),"utf8"),code);
+  const lib = {...request,url:"af-local://preview/.notthis-libs/chart.js"};
+  assert.equal((await serve(root,lib)).status,403);
+  assert.equal((await serve(root,lib,true)).status,200);
+  assert.equal((await serve(root,{...lib,method:"POST"},true)).status,403);
+});
