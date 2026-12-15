@@ -12,39 +12,92 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <header class="appbar">
-      <button id="choose">파일 열기</button>
-      <input id="filePath" type="text" aria-label="파일 경로"
-        placeholder="파일 경로 붙여넣기 → Enter" autocomplete="off" spellcheck="false" />
-      <div class="spacer"></div><span id="stateLabel"></span>
-      <button id="save" class="primary" disabled>파일 저장</button>
-    </header>
-    <main id="home">
-      <div class="welcome"><div class="drop" id="drop">
-        <h2>파일을 열거나 여기에 놓으세요</h2><p>HTML · 이미지 · Markdown · PowerPoint (.pptx)</p>
-      </div></div>
-    </main>
-    <main id="workspace" hidden>
-      <section class="workhead">
-        <div><span id="kind" class="eyebrow"></span><h1 id="fileName"></h1></div>
-        <div class="spacer"></div>
-        <label id="screenPicker">화면 선택 <select id="screenSelect"></select></label>
-      </section>
-      <div class="workgrid" id="workgrid">
-        <nav id="slideRail" class="slide-rail" aria-label="PowerPoint 슬라이드" hidden>
-          <h2 class="panel-title">슬라이드 <small id="slideCount"></small></h2>
-          <div id="slidePages"></div>
-        </nav>
-        <section class="board">
-          <div class="panel-head"><h2 class="panel-title">화면</h2><div class="spacer"></div>
-            <label>확대 <input id="zoom" type="range" min="0.5" max="3" step="0.1" value="1" /></label>
-          </div>
-          <div id="viewport"><div id="sheet"><canvas id="canvas" aria-label="산출물 화면과 메모" tabindex="0"></canvas></div></div>
-          <div class="boardfoot"><span id="hint">클릭: 점 메모 · 빈 곳 드래그: 영역 메모 · 번호 드래그: 이동 · 번호 우클릭: 삭제<br>휠: 스크롤 · Ctrl + 휠: 확대·축소 · 스페이스 + 드래그: 화면 이동</span><span id="dims"></span></div>
-        </section>
-        <aside><div class="panel-head"><h2 class="panel-title">메모 <small id="count"></small></h2></div><div id="notes"></div></aside>
+    <header class="toolbar">
+      <button class="btn-open" id="choose" type="button">
+        <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        파일 열기
+      </button>
+      <form class="address-bar" id="addressForm">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>
+        <input type="text" id="filePath" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="URL 또는 파일 경로 입력 — https://… 또는 C:\…"
+               aria-label="URL 또는 파일 경로" />
+        <button class="btn-go" type="submit">열기</button>
+      </form>
+      <span class="filename" id="fileChip" hidden><span class="dot"></span><b id="fileName"></b><span id="fileMeta"></span></span>
+      <div class="seg" role="group" aria-label="도구 선택">
+        <button type="button" id="toolPin" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.4-6.5-10.4A6.5 6.5 0 0 1 12 4a6.5 6.5 0 0 1 6.5 6.6C18.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg>
+          핀
+        </button>
+        <button type="button" id="toolRegion" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2" stroke-dasharray="4 3"/></svg>
+          영역
+        </button>
       </div>
+      <div class="zoom" aria-label="확대 비율">
+        <button type="button" id="zoomOut" aria-label="축소">−</button>
+        <output id="zoomVal">100%</output>
+        <button type="button" id="zoomIn" aria-label="확대">+</button>
+      </div>
+    </header>
+
+    <main id="home" class="canvas-wrap">
+      <button id="drop" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        파일을 열거나 여기에 놓으세요
+        <span>이미지 · HTML · Markdown · PowerPoint · AFREVIEW</span>
+      </button>
     </main>
+    <main id="workspace" class="main" hidden>
+      <nav id="slideRail" class="pages" aria-label="PowerPoint 슬라이드" hidden>
+        <div class="pages-head"><h2>슬라이드</h2><span id="slideCount"></span></div>
+        <div class="page-list" id="slidePages"></div>
+      </nav>
+      <section class="canvas-wrap">
+        <div id="viewport"><div id="sheet"><canvas id="canvas" aria-label="산출물 화면과 메모" tabindex="0"></canvas></div></div>
+        <div class="page-nav" id="pageNav" hidden>
+          <button id="prev">‹ 이전</button>
+          <output id="pageIndicator"></output>
+          <button id="next">다음 ›</button>
+        </div>
+      </section>
+      <aside class="side" aria-label="피드백 목록">
+        <div class="side-head">
+          <h2 id="sideTitle">피드백</h2>
+          <span class="count-badge" id="count"></span>
+          <span class="total" id="totalCount"></span>
+        </div>
+        <div class="list" id="notes"></div>
+        <div class="side-foot">
+          <label for="overall">전체 지시</label>
+          <textarea class="overall" id="overall" maxlength="20000" rows="2" placeholder="예: 전체적으로 여백을 넉넉하게, 색은 지금 톤 유지해줘"></textarea>
+          <button class="btn-save" id="save" disabled>
+            <svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>저장
+          </button>
+        </div>
+      </aside>
+    </main>
+    <template id="memoTemplate">
+      <section class="item">
+        <div class="item-top">
+          <span class="num"></span><span class="coord"></span>
+          <button class="del" type="button">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0l-.8 12.2A2 2 0 0 1 15.2 21H8.8a2 2 0 0 1-2-1.8L6 7"/></svg>
+          </button>
+        </div>
+        <textarea rows="1" maxlength="20000" placeholder="이 지점에 대한 메모를 적어주세요"></textarea>
+      </section>
+    </template>
+    <template id="pageTemplate">
+      <button class="page-item" type="button">
+        <span class="page-no"></span>
+        <span class="page-body">
+          <span class="thumb"><img alt="" loading="lazy" decoding="async"><span class="pin-badge"></span></span>
+          <span class="page-title"></span>
+        </span>
+      </button>
+    </template>
     <dialog id="saveDialog" aria-labelledby="saveTitle">
       <form id="saveForm">
         <h2 id="saveTitle">피드백 저장</h2>
@@ -66,6 +119,7 @@
     </div>
     <script src="drawing.js"></script>
     <script src="markdown.js"></script>
+    <script src="feedback.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

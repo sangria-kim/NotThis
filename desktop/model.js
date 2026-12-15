@@ -53,11 +53,14 @@ function validate(project, decode) {
     project && project.version === 1,
     "지원하지 않는 프로젝트 형식 또는 버전입니다.",
   );
+  check(project.overall === undefined || (typeof project.overall === "string" && project.overall.length <= 20000),
+    "전체 지시는 20,000자 이내로 입력해 주세요.");
   const src = project.source;
   check(
     src &&
       string(src.name, 1024) &&
       ["image", "html", "markdown", "pptx"].includes(src.kind) &&
+      (src.address === undefined || (string(src.address, 32767) && !/[\r\n\0]/.test(src.address))) &&
       (src.originalPath === undefined || string(src.originalPath, 32767)),
     "원본 정보가 올바르지 않습니다.",
   );
@@ -67,6 +70,7 @@ function validate(project, decode) {
       project.screens.length <= 500,
     "프로젝트 화면 목록이 올바르지 않습니다.",
   );
+  const slides = new Set();
   const ids = new Set();
   const addId = (id) => {
     check(
@@ -80,11 +84,13 @@ function validate(project, decode) {
     check(s && string(s.label, 1024), "화면 이름을 확인해 주세요.");
     addId(s.id);
     size(s.width, s.height);
-    if (src.kind === "pptx")
+    if (src.kind === "pptx") {
       check(
-        Number.isInteger(s.slide) && s.slide > 0,
+        Number.isSafeInteger(s.slide) && s.slide > 0 && !slides.has(s.slide),
         "슬라이드 번호가 올바르지 않습니다.",
       );
+      slides.add(s.slide);
+    }
     if (src.kind === "html")
       check(
         s.capture &&

@@ -13,7 +13,6 @@
     changed = false,
     waiting = false;
   let gesture = null,
-    loadKey = 0,
     toastTimer = null;
   let spaceHeld = false, pan = null, wheelDelta = 0;
   const screen = () => project?.screens.find((s) => s.id === project.activeId);
@@ -24,14 +23,19 @@
     if (duration > 0) toastTimer = setTimeout(() => ($("toast").hidden = true), duration);
   }
   function dirty(val) {
+    if (val) $("toast").hidden = true;
     changed = val;
     af.dirty(val);
     syncHeader();
   }
   function syncHeader() {
-    $("stateLabel").textContent = changed ? "저장되지 않은 변경 사항" : "";
     $("save").disabled = !project;
+    for (const id of ["toolPin", "toolRegion"]) $(id).disabled = !project;
+    $("zoomOut").disabled = !project || zoom <= 0.5;
+    $("zoomIn").disabled = !project || zoom >= 3;
+    $("zoomVal").value = Math.round(zoom * 100) + "%";
   }
+  syncHeader();
   async function action(msg, fn) {
     if (waiting) return;
     waiting = true;
@@ -42,7 +46,7 @@
     try {
       await fn();
     } catch (e) {
-      notify(e.message, 0);
+      notify(e.message);
     } finally {
       for (const el of document.querySelectorAll("header,main"))
         el.inert = false;
@@ -64,9 +68,10 @@
   function layout() {
     const s = screen();
     if (!s || mode === "home") return;
+    const padding = getComputedStyle($("sheet"));
     const fit = Math.min(
-      (viewport.offsetWidth - 36) / s.width,
-      (viewport.offsetHeight - 36) / s.height,
+      (viewport.offsetWidth - 2 * parseFloat(padding.paddingLeft)) / s.width,
+      (viewport.offsetHeight - 2 * parseFloat(padding.paddingTop)) / s.height,
     );
     const ratio = Math.max(0.001, fit) * zoom;
     const width=Math.max(1,s.width*ratio),height=Math.max(1,s.height*ratio);
@@ -79,9 +84,8 @@
     paint();
   }
   new ResizeObserver(layout).observe(viewport);
-  const zoomControl = $("zoom");
   function setZoom(next, x, y) {
-    const bounded = Math.min(Number(zoomControl.max), Math.max(Number(zoomControl.min), next));
+    const bounded = draw.clamp(next, 0.5, 3);
     if (zoom === bounded || !image) return;
     const before = canvas.getBoundingClientRect();
     const u = draw.clamp((x - before.left) / before.width, 0, 1);
@@ -89,17 +93,26 @@
     const anchorX = before.left + u * before.width;
     const anchorY = before.top + v * before.height;
     zoom = bounded;
-    zoomControl.value = String(zoom);
+    syncHeader();
     layout();
     const after = canvas.getBoundingClientRect();
     viewport.scrollLeft += after.left + u * after.width - anchorX;
     viewport.scrollTop += after.top + v * after.height - anchorY;
   }
-  zoomControl.oninput = () => {
+  function zoomBy(step) {
     const r = viewport.getBoundingClientRect();
-    setZoom(Number(zoomControl.value), r.left + viewport.clientWidth / 2, r.top + viewport.clientHeight / 2);
+    setZoom((Math.round(zoom * 10) + step) / 10, r.left + r.width / 2, r.top + r.height / 2);
     wheelDelta = 0;
-  };
+  }
+  $("zoomOut").onclick = () => zoomBy(-1);
+  $("zoomIn").onclick = () => zoomBy(1);
+  function selectTool(region) {
+    $("toolPin").setAttribute("aria-pressed", String(!region));
+    $("toolRegion").setAttribute("aria-pressed", String(region));
+    canvas.classList.toggle("region-mode", region);
+  }
+  $("toolPin").onclick = () => selectTool(false);
+  $("toolRegion").onclick = () => selectTool(true);
   viewport.addEventListener("wheel", (e) => {
     if (!e.ctrlKey) {
       wheelDelta = 0;
@@ -181,14 +194,8 @@
     if(width&&height)draw.paint(canvas,image,list,mode==="edit"?selected:null,{width,height,preview:gesture?.region});
 
   }
-  async function showScreen(nextImage) {
-    const s = screen(), key = ++loadKey;
-    if (!nextImage) {
-      nextImage = new Image();
-      nextImage.src = s.png;
-      await nextImage.decode();
-    }
-    if (key !== loadKey) return;
+  function showScreen(nextImage) {
+    const s = screen();
     image = nextImage;
     selected = null;
     gesture = null;
@@ -197,17 +204,30 @@
     canvas.classList.remove("over-badge");
     viewport.scrollTo(0, 0);
     zoom = 1;
-    $("zoom").value = "1";
-    $("dims").textContent = s.width + " × " + s.height + " px";
-    $("screenSelect").value = s.id;
+    syncHeader();
+    const index = project.screens.indexOf(s);
+    const count = project.screens.length;
+    $("pageNav").hidden = count === 1;
+    $("prev").disabled = index === 0;
+    $("next").disabled = index === count - 1;
+    $("pageIndicator").value = (index + 1) + " / " + count;
+    $("sideTitle").textContent = count > 1 || s.slide ? "피드백 · " + (s.slide || index + 1) + "페이지" : "피드백";
+    const meta = s.slide ? "PowerPoint · " + count + "장" : s.width + " × " + s.height;
+    $("fileMeta").textContent = project.source.address ? meta + " · " + project.source.address : meta;
     for (const page of $("slidePages").children) {
-      if (page.dataset.screenId === s.id) page.setAttribute("aria-current", "page");
-      else page.removeAttribute("aria-current");
+      const active = page.dataset.screenId === s.id;
+      page.classList.toggle("active", active);
+      if (active) {
+        page.setAttribute("aria-current", "page");
+        page.scrollIntoView({block:"nearest", inline:"nearest", container:"nearest"});
+      } else page.removeAttribute("aria-current");
     }
+    $("notes").scrollTop = 0;
     layout();
     renderNotes();
   }
-  async function accept(result) {
+  async function accept(result, address) {
+    const sourceId = result?.originalId;
     if (result?.markdown) {
       const { name, text } = result.markdown;
       const screens = window.markdownScreens(text);
@@ -220,58 +240,53 @@
     opened.src = p.screens.find((s) => s.id === p.activeId).png;
     await opened.decode();
     project = p;
+    af.opened(sourceId);
     image = null;
     dirty(false);
     $("toast").hidden = true;
+    if (address && !result.reopened) p.source.address = address.replace(/^"(.+)"$/, "$1");
+    $("filePath").value = p.source.address || "";
+    $("fileChip").hidden = false;
+    $("fileChip").title = p.source.address || p.source.name;
     $("fileName").textContent = p.source.name;
-    $("kind").textContent = {
-      image: "이미지",
-      html: "HTML 캡처",
-      pptx: "PowerPoint",
-      markdown: "Markdown",
-    }[p.source.kind];
-    $("screenSelect").replaceChildren(
-      ...p.screens.map((s) => new Option(s.label, s.id)),
-    );
+    $("overall").value = p.overall || "";
+    selectTool(false);
     const isSlides = p.source.kind === "pptx";
-    $("screenPicker").hidden = isSlides || p.screens.length === 1;
     $("slideRail").hidden = !isSlides;
-    $("workgrid").classList.toggle("with-slides", isSlides);
-    $("slideCount").textContent = isSlides ? p.screens.length : "";
+    $("workspace").classList.toggle("with-slides", isSlides);
+    $("slideCount").textContent = p.screens.length + "장";
     $("slidePages").replaceChildren(...(isSlides ? p.screens.map((s) => {
-      const page = document.createElement("button");
-      page.type = "button";
+      const page = $("pageTemplate").content.firstElementChild.cloneNode(true);
       page.dataset.screenId = s.id;
-      const thumb = new Image();
-      thumb.src = s.png;
-      thumb.alt = "";
-      thumb.loading = "lazy";
-      thumb.decoding = "async";
-      const label = document.createElement("span");
-      label.textContent = s.label;
-      page.append(thumb, label);
+      page.setAttribute("aria-label", s.label);
+      page.querySelector("img").src = s.png;
+      page.querySelector(".page-no").textContent = s.slide;
+      page.querySelector(".page-title").textContent = s.label;
+      updateBadge(page, s);
       return page;
     }) : []));
     show("edit");
-    await showScreen(opened);
+    $("workspace").scrollTop = 0;
+    showScreen(opened);
     requestAnimationFrame(() => { if (!waiting) canvas.focus({preventScroll:true}); });
   }
-  async function open(file) {
+  async function open(file, typed = false) {
     if (!file) return;
     if (
       changed &&
       !window.confirm("저장하지 않은 변경 사항이 있습니다. 다른 파일을 열까요?")
     )
       return;
-    await accept(await value(af.open(file)));
+    await accept(await value(af.open(file, typed)), typed ? file : null);
   }
   $("choose").onclick = () => action("파일 여는 중…", async () => open(await value(af.choose())));
-  $("filePath").addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
-    e.preventDefault();
-    const file=e.currentTarget.value.trim();
-    if(file) action("파일 여는 중…", () => open(file));
-  });
+  $("drop").onclick = $("choose").onclick;
+  $("addressForm").onsubmit = (event) => {
+    event.preventDefault();
+    const file = $("filePath").value.trim();
+    if (!file) return notify("열 URL이나 파일 경로를 입력해 주세요.");
+    action("파일 여는 중…", () => open(file, true));
+  };
   document.addEventListener("keydown", (e) => {
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"){e.preventDefault();$("filePath").focus();$("filePath").select();}
   });
@@ -301,12 +316,24 @@
   function selectScreen(id) {
     if (!project || id === project.activeId || !project.screens.some((s) => s.id === id)) return;
     return action("화면 여는 중…", async () => {
+      const next = project.screens.find(s => s.id === id);
+      const decoded = new Image();
+      decoded.src = next.png;
+      await decoded.decode();
       project.activeId = id;
-      await showScreen();
-      if (mode === "edit") dirty(true);
+      showScreen(decoded);
     });
   }
-  $("screenSelect").onchange = (e) => selectScreen(e.target.value);
+  function stepPage(delta) {
+    const index = project.screens.indexOf(screen());
+    selectScreen(project.screens[index + delta]?.id);
+  }
+  $("prev").onclick = () => stepPage(-1);
+  $("next").onclick = () => stepPage(1);
+  $("overall").oninput = () => {
+    project.overall = $("overall").value;
+    dirty(true);
+  };
   $("slidePages").onclick = (e) => {
     const page = e.target.closest("button[data-screen-id]");
     if (page) selectScreen(page.dataset.screenId);
@@ -319,6 +346,8 @@
   function remove(id) {
     const s = screen();
     s.annotations = s.annotations.filter((a) => a.id !== id);
+    s.annotations.forEach((a, index) => { a.number = index + 1; });
+    s.nextNumber = s.annotations.length + 1;
     if (selected === id) selected = null;
     dirty(true);
     renderNotes();
@@ -326,34 +355,35 @@
   }
   function markSelected(id) {
     selected = id;
-    for (const n of $("notes").querySelectorAll(".card"))
-      n.classList.toggle("active", n.dataset.id === id);
+    for (const n of $("notes").children)
+      n.classList.toggle("sel", n.dataset.id === id);
     paint();
   }
+  function updateBadge(page, s) {
+    const badge = page.querySelector(".pin-badge");
+    badge.textContent = s.annotations.length;
+    badge.hidden = !s.annotations.length;
+  }
   function renderNotes() {
-    const list = screen().annotations;
+    const s = screen(), list = s.annotations;
     const box = $("notes");
-    box.replaceChildren();
     $("count").textContent = String(list.length);
-    if (!list.length) {
-      const p = document.createElement("p");
-      p.className = "empty";
-      p.textContent =
-        "화면을 클릭하면 여기에 메모를 쓸 수 있어요.";
-      box.append(p);
-      return;
-    }
-    for (const a of list) {
-      const card = document.createElement("section");
-      card.className = "card" + (a.id === selected ? " active" : "");
+    const page = $("slidePages").querySelector(".active");
+    if (page) updateBadge(page, s);
+    $("totalCount").textContent = page
+      ? "전체 " + project.screens.reduce((sum, item) => sum + item.annotations.length, 0) + "개" : "";
+    box.replaceChildren(...list.map(a => {
+      const card = $("memoTemplate").content.firstElementChild.cloneNode(true);
+      card.classList.toggle("sel", a.id === selected);
       card.dataset.id = a.id;
-      const num = document.createElement("span");
-      num.className = "badge";
-      num.textContent = a.number;
-      const textarea = document.createElement("textarea");
+      card.querySelector(".num").textContent = a.number;
+      const kind = { pin:"핀", region:"영역", stroke:"자유선" }[a.type];
+      card.querySelector(".coord").textContent = window.feedback.coordinates(a) + " · " + kind;
+      const del = card.querySelector(".del");
+      del.setAttribute("aria-label", a.number + "번 피드백 삭제");
+      del.onclick = () => remove(a.id);
+      const textarea = card.querySelector("textarea");
       textarea.id = "memo-" + a.id;
-      textarea.maxLength = 20000;
-      textarea.placeholder = "메모 입력";
       textarea.setAttribute("aria-label", a.number + "번 메모");
       textarea.value = a.memo;
       textarea.oninput = () => {
@@ -361,10 +391,18 @@
         dirty(true);
       };
       textarea.onfocus = () => markSelected(a.id);
-      card.addEventListener("pointerdown", () => markSelected(a.id));
-      card.append(num,textarea);
-      box.append(card);
-    }
+      card.onclick = e => {
+        if (del.contains(e.target)) return;
+        markSelected(a.id);
+        const point = a.point || a.points[0];
+        const x = canvas.offsetWidth * point.x, y = canvas.offsetHeight * point.y;
+        const rect = canvas.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
+        if (rect.left+x < bounds.left+16 || rect.left+x > bounds.right-16 ||
+            rect.top+y < bounds.top+16 || rect.top+y > bounds.bottom-16)
+          viewport.scrollBy(rect.left+x-bounds.left-bounds.width/2, rect.top+y-bounds.top-bounds.height/2);
+      };
+      return card;
+    }));
   }
   function pos(e) {
     const r = canvas.getBoundingClientRect();
@@ -373,11 +411,9 @@
       y: draw.clamp((e.clientY - r.top) / r.height, 0, 1),
     };
   }
-  let sequenceByScreen = new WeakMap();
   function make(s, point, region) {
-    const next = sequenceByScreen.get(s) ?? (s.nextNumber || s.annotations.reduce((m,a) => Math.max(m,a.number),0)+1);
+    const next = s.nextNumber || s.annotations.reduce((m,a) => Math.max(m,a.number),0)+1;
     s.nextNumber = next + 1;
-    sequenceByScreen.set(s, next + 1);
     const common={id:crypto.randomUUID(),memo:"",number:next};
     return region?{...common,type:"region",points:region}:{...common,type:"pin",point};
   }
@@ -395,8 +431,11 @@
   }
   canvas.onpointerdown = (e) => {
     if (mode !== "edit" || waiting || !image || e.button !== 0 || gesture || spaceHeld || pan) return;
-    const hit = badgeAt(e);
-    gesture = { pointer:e.pointerId, start:pos(e), clientX:e.clientX, clientY:e.clientY, original:hit, draft:hit, replace:!!hit };
+    const start = pos(e);
+    const hit = badgeAt(e) || screen().annotations.findLast(a =>
+      a.type === "region" && start.x >= a.points[0].x && start.x <= a.points[1].x &&
+      start.y >= a.points[0].y && start.y <= a.points[1].y);
+    gesture = { pointer:e.pointerId, start, clientX:e.clientX, clientY:e.clientY, original:hit, draft:hit, replace:!!hit };
     canvas.setPointerCapture(e.pointerId);
     if (hit) markSelected(hit.id);
   };
@@ -416,11 +455,18 @@
     if(g.original) {
       if(moved(e,g)) {
         const draft=draw.translate(g.original,p.x-g.start.x,p.y-g.start.y);
-        s.annotations=s.annotations.map(a=>a.id===draft.id?draft:a);dirty(true);
+        Object.assign(g.original, draft);
+        dirty(true);
+        renderNotes();
       }
+      focusMemo(g.original.id);
       paint();return;
     }
-    const region=regionBetween(g.start,p);
+    let region=regionBetween(g.start,p);
+    if (!region && !moved(e,g) && canvas.classList.contains("region-mode")) {
+      const x = draw.clamp(p.x - .11, 0, .78), y = draw.clamp(p.y - .13, 0, .74);
+      region = [{x,y}, {x:x+.22, y:y+.26}];
+    }
     if(!region&&moved(e,g)){paint();return;}
     if(s.annotations.length>=10000){notify("한 화면에 메모를 10,000개까지 추가할 수 있습니다.");paint();return;}
     const a=make(s,p,region);s.annotations.push(a);selected=a.id;dirty(true);renderNotes();paint();focusMemo(a.id);
@@ -451,7 +497,7 @@
     if (!project || saveDialog.open) return;
     const parent = await value(af.saveDefaults());
     $("saveParent").textContent=parent;
-    const stem=project.source.name.replace(/\.[^.]+$/,"").slice(0,60).trim();
+    const stem=project.source.name.replace(/\.[^.]+$/,"").replace(/[<>:"/\\|?*]/g,"_").slice(0,60).trim();
     $("saveName").value=(stem||"작업")+" 피드백";
     $("saveError").hidden=true;
     saveDialog.showModal();
@@ -476,7 +522,7 @@
     $("saveError").hidden=true;
     try {
       const output=[];
-      for(const s of project.screens.filter(s=>s.annotations.length)){
+      for(const s of window.feedback.exportScreens(project)){
         const source=new Image();source.src=s.png;await source.decode();
         const out=document.createElement("canvas");out.width=s.width;out.height=s.height;
         draw.paint(out,source,s.annotations);

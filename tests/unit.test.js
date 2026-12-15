@@ -264,3 +264,38 @@ test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t
   await assert.rejects(resolveInputPath("../hi.md"));
   await assert.rejects(resolveInputPath(path.join(temp, "%00hidden.md")));
 });
+
+test("PPT는 메모가 있는 페이지만 원래 번호로 저장하고 전체 지시와 출처를 한 번 기록한다", async t => {
+  const {writeBundle} = require("../desktop/save-bundle");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"notthis-slides-"));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const p = await project();
+  p.source = {kind:"pptx",name:"발표.pptx",address:"C:\\자료\\발표.pptx"};
+  p.overall = "여백을 넓혀 주세요";
+  const [first] = p.screens;
+  first.slide = 1;
+  first.annotations.length = 1;
+  p.screens.push({...first, id:"two", slide:2, annotations:[]},
+    {...first, id:"three", slide:3, annotations:[{...first.annotations[0],id:"third"}]});
+  const images = [first,p.screens[2]].map(s=>({screenId:s.id,png:s.png}));
+  const output = await writeBundle(dir,p,images,null,"검토");
+  const files = await fs.readdir(output);
+  assert.deepEqual(files.filter(f=>f.endsWith(".png")).sort(),
+    ["original-slide-01.png","original-slide-03.png","slide-01.png","slide-03.png"]);
+  const md = await fs.readFile(path.join(output,"feedback.md"),"utf8");
+  assert.ok(md.includes(p.source.address));
+  assert.match(md,/## 전체 지시\n\n여백을 넓혀 주세요[\s\S]+## 1페이지[\s\S]+## 3페이지/);
+  assert.equal(md.match(/10%, 90%/g).length,2);
+  assert.equal(md.match(/## 전체 지시/g).length,1);
+  assert.doesNotMatch(md,/## 2페이지/);
+  p.screens[2].slide = 1;
+  assert.throws(()=>validate(p),/슬라이드 번호/);
+});
+
+test("전체 지시와 출처 제한, 영역 좌표 백분율", async () => {
+  const p = await project();
+  assert.throws(()=>validate({...p,overall:"a".repeat(20001)}),/전체 지시/);
+  assert.throws(()=>validate({...p,source:{...p.source,address:"a\nb"}}),/원본 정보/);
+  const {coordinates} = require("../renderer/feedback");
+  assert.equal(coordinates({type:"region",points:[{x:.25,y:.17},{x:.58,y:.56}]}),"25%, 17% · 33%×39%");
+});

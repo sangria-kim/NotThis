@@ -11,11 +11,23 @@ $payload = Join-Path $root 'payload'
 $null = New-Item -ItemType Directory -Path $payload
 Set-Content -LiteralPath (Join-Path $payload 'NotThis.exe') -Value 'test fixture only'
 Copy-Item -LiteralPath (Join-Path $repo 'desktop/assets/notthis.ico') -Destination (Join-Path $payload 'NotThis-Taskbar.ico')
+$fontDir = 'resources\app\renderer\fonts'
+$null = New-Item -ItemType Directory -Path (Join-Path $payload $fontDir) -Force
+$fontFiles = @('PretendardVariable.woff2', 'LICENSE.txt')
+foreach ($file in $fontFiles) {
+    Copy-Item -LiteralPath (Join-Path $repo "renderer\fonts\$file") -Destination (Join-Path $payload $fontDir)
+}
 $samples = Join-Path $root 'samples-source'
 $null = New-Item -ItemType Directory -Path $samples
 Copy-Item -LiteralPath (Join-Path $repo 'tests\fixtures\sample.md') -Destination $samples
 $manifest = Join-Path $root 'remove.nsh'
 Set-Content -LiteralPath $manifest -Value @('Delete "$INSTDIR\NotThis.exe"', 'Delete "$INSTDIR\NotThis-Taskbar.ico"')
+foreach ($file in $fontFiles) {
+    Add-Content -LiteralPath $manifest -Value ('Delete "$INSTDIR\' + $fontDir + '\' + $file + '"')
+}
+foreach ($dir in @($fontDir, 'resources\app\renderer', 'resources\app', 'resources')) {
+    Add-Content -LiteralPath $manifest -Value ('RMDir "$INSTDIR\' + $dir + '"')
+}
 $installer = Join-Path $root 'NotThis-path-fixture-installer.exe'
 & $nsis /WX /V2 /INPUTCHARSET UTF8 "/DOUTPUT_EXE=$installer" "/DPAYLOAD=$payload" "/DSAMPLES=$samples" "/DDELETE_MANIFEST=$manifest" "/DAPP_ICON=$(Join-Path $repo 'desktop/assets/notthis.ico')" '/DAPP_VERSION=fixture' (Join-Path $repo 'installer\windows.nsi')
 if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
@@ -31,6 +43,12 @@ function Assert-Installed([string]$Path) {
     $programs = [Environment]::GetFolderPath('Programs')
     $link = Join-Path $programs '이거 아니야.lnk'
     if (!(Test-Path -LiteralPath $link)) { throw 'Missing renamed Start menu shortcut' }
+    foreach ($file in $fontFiles) {
+        $installed = Join-Path $Path "$fontDir\$file"
+        if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo "renderer\fonts\$file")).Hash) {
+            throw "Packaged font file differs: $file"
+        }
+    }
     $expectedIcon = Join-Path $Path 'NotThis-Taskbar.ico'
     # Verify the Unicode icon path in the saved shell link, rather than resolving
     # through WScript, which may ignore the icon when the fixture target is not a PE.

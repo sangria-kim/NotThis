@@ -22,9 +22,15 @@ async function run() {
     html = path.join(dir, "sample.html");
   const before = await Promise.all([input, jpg].map(sha));
   let requests = 0;
+  const remoteImage = await fs.readFile(input);
   const server = http.createServer((req, res) => {
+    if (req.url === "/image.png") {
+      res.setHeader("content-type", "image/png");
+      return res.end(remoteImage);
+    }
     requests++;
-    res.end();
+    res.setHeader("content-type", "text/html");
+    res.end("<html><body>Web preview<script>fetch('/should-not-run')</script></body></html>");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const host = "http://127.0.0.1:" + server.address().port;
@@ -52,6 +58,12 @@ async function run() {
   });
   try {
     const page = await app.firstWindow();
+    app.on("console", msg => { if (msg.type() === "error") console.error(msg.text()); });
+    app.on("window", w => {
+      w.setDefaultTimeout(10000);
+      w.on("dialog", d => { if (d.type() === "alert") {console.error(d.message());return d.dismiss();} });
+      w.on("pageerror", err=>console.error(err));
+    });
     assert.equal(await page.title(),"이거 아니야");
     if (process.platform === "win32" && process.env.CI === "true") {
       const hwnd = await app.evaluate(({BrowserWindow}) =>
@@ -65,14 +77,9 @@ async function run() {
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
     page.on("dialog", (d) => d.accept());
-    const buttonNames = await page.locator("header button").allTextContents();
-    assert.deepEqual(buttonNames,["파일 열기","파일 저장"]);
-    const filePathBox=await page.locator("#filePath").boundingBox();
-    const saveBox=await page.locator("#save").boundingBox();
-    const headerBox=await page.locator("header").boundingBox();
-    assert.ok(saveBox.x > filePathBox.x+filePathBox.width,"Save must sit to the right of file path.");
-    assert.ok(headerBox.x+headerBox.width-(saveBox.x+saveBox.width)<32,"Save must stay at the right edge.");
-
+    assert.deepEqual((await page.locator("header button").allTextContents()).map(t => t.trim()),
+      ["파일 열기","열기","핀","영역","−","+"]);
+    assert.ok(await page.locator("#save").isHidden());
     const nativeClipboard = process.platform === "win32" && process.env.CI === "true";
     await app.evaluate(({clipboard}, native) => {
       const write = clipboard.writeText.bind(clipboard);
@@ -155,22 +162,18 @@ async function run() {
         delete window.decodeProbe;
       });
     }
-    const headings=await page.locator(".workgrid .panel-head").evaluateAll(nodes=>nodes.map(el=>{
-      const h=el.querySelector("h2"), text=getComputedStyle(h), panel=getComputedStyle(el);
-      return {
-        text:h.firstChild.textContent.trim(),
-        font:[text.fontFamily,text.fontSize,text.fontWeight,text.lineHeight,text.color],
-        padding:[panel.paddingLeft,panel.paddingTop,panel.paddingBottom],
-        top:el.getBoundingClientRect().top,height:el.getBoundingClientRect().height,
-        titleCenter:(h.getBoundingClientRect().top+h.getBoundingClientRect().bottom)/2,
-      };
-    }));
-    assert.deepEqual(headings.map(h=>h.text),["화면","메모"]);
-    assert.deepEqual(headings[0].font,headings[1].font);
-    assert.deepEqual(headings[0].padding,headings[1].padding);
-    for(const key of ["top","height","titleCenter"]) assert.ok(Math.abs(headings[0][key]-headings[1][key])<1,key);
+    assert.equal(await button("sideTitle").textContent(),"피드백");
     assert.equal(await button("count").textContent(),"0");
-    console.log("PASS 화면·메모 제목 글꼴과 헤더 높이·정렬 일치");
+    assert.equal(await button("notes").textContent(),"");
+    assert.equal((await button("save").textContent()).trim(),"저장");
+    const saveBox = await button("save").boundingBox();
+    const overallBox = await button("overall").boundingBox();
+    assert.ok(saveBox.y >= overallBox.y + overallBox.height && saveBox.width === overallBox.width);
+    assert.ok(await page.evaluate(() => document.fonts.check('800 15px "Pretendard Variable"')));
+    await button("zoomIn").click();
+    assert.equal(await button("zoomVal").textContent(),"110%");
+    await button("zoomOut").click();
+    console.log("PASS 주소창, 도구, 피드백 패널과 저장 버튼");
     const can = button("canvas");
     const at = async (x, y) => {
       const r = await can.boundingBox();
@@ -188,7 +191,8 @@ async function run() {
       await page.mouse.move(q.x, q.y, { steps: 8 });
       await page.mouse.up();
     };
-    const viewport = button("viewport"), zoom = button("zoom");
+    const viewport = button("viewport"), zoom = button("zoomVal");
+    await can.focus();
     const sample = await at(.5,.5);
     const zoomState = () => viewport.evaluate(el => ({x:el.scrollLeft,y:el.scrollTop}));
     const center = () => at(.5,.5);
@@ -196,7 +200,7 @@ async function run() {
     await page.keyboard.down("Control");
     for (const target of ["1.3","1.6","1.9"]) {
       await page.mouse.wheel(0,-120);
-      await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
+      await page.waitForFunction(value => document.getElementById("zoomVal").value === Math.round(value * 100)+"%",target);
     }
     await page.keyboard.up("Control");
     const enlarged = await center();
@@ -205,29 +209,30 @@ async function run() {
     assert.ok(beforePan.x>0&&beforePan.y>0,"At this zoom both axes must be scrollable.");
     await page.mouse.wheel(0,80);
     await page.waitForFunction(y=>document.getElementById("viewport").scrollTop>y,beforePan.y);
-    assert.equal(await zoom.inputValue(),"1.9","Plain wheel must scroll without changing scale.");
+    assert.equal(await zoom.textContent(),"190%","Plain wheel must scroll without changing scale.");
     await viewport.evaluate((el,p)=>el.scrollTo(p.x,p.y),beforePan);
-    await can.focus();
     await page.keyboard.down("Space");
     assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
     await page.mouse.down();
     assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"grabbing");
     await page.mouse.move(sample.x-60,sample.y-45,{steps:6});
+    await page.waitForFunction(start => {
+      const el = document.getElementById("viewport");
+      return Math.abs(el.scrollLeft - start.x - 60) <= 2 && Math.abs(el.scrollTop - start.y - 45) <= 2;
+    },beforePan,{timeout:2500});
     const panned = await zoomState();
-    assert.ok(Math.abs(panned.x-beforePan.x-60)<=2&&Math.abs(panned.y-beforePan.y-45)<=2,"Space drag must pan both axes.");
     await page.keyboard.up("Space");
     await page.mouse.move(sample.x-90,sample.y-70);
     await page.mouse.up();
     assert.deepEqual(await zoomState(),panned,"Releasing Space ends the pan immediately.");
     assert.equal(await button("count").textContent(),"0");
-    assert.equal(await button("stateLabel").textContent(),"");
     await page.keyboard.down("Control");
     for(const target of ["1.6","1.3","1"]){
       await page.mouse.wheel(0,120);
-      await page.waitForFunction(value => document.getElementById("zoom").value === value,target);
+      await page.waitForFunction(value => document.getElementById("zoomVal").value === Math.round(value * 100)+"%",target);
     }
     await page.keyboard.up("Control");
-    assert.equal(await zoom.inputValue(),"1");
+    assert.equal(await zoom.textContent(),"100%");
     await click(.23,.3);
     const firstMemo = page.getByLabel("1번 메모");
     await firstMemo.press("Space");
@@ -235,17 +240,21 @@ async function run() {
     assert.notEqual(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
     console.log("PASS 일반 휠 스크롤, Ctrl+휠 커서 기준 확대·축소, 스페이스 드래그, 메모 입력");
     assert.equal(await page.locator("#notes input").count(),0);
-    const aNote=page.locator("#notes .card").first();
+    const aNote=page.locator("#notes .item").first();
     assert.equal(await aNote.locator("textarea").count(),1);
-    const badgeBox=await aNote.locator(".badge").boundingBox();
-    const memoBox=await firstMemo.boundingBox();
-    assert.ok(memoBox.x-(badgeBox.x+badgeBox.width)>=8,"The number badge must have a separate column.");
-    assert.ok(Math.abs(badgeBox.y-memoBox.y)<5,"Align the badge near the top of the memo.");
-    console.log("PASS 메모만 입력하고 번호 배지와 메모 상자가 겹치지 않음");
+    assert.equal(await aNote.locator(".coord").textContent(),"23%, 30% · 핀");
+    assert.equal(await aNote.locator(".num").textContent(),"1");
+    await button("overall").fill("전체 톤 유지");
     await page.getByLabel("1번 메모").fill("색상을 조정해 주세요.");
     await click(.55,.55);
     await page.getByLabel("2번 메모").fill("삭제 테스트");
+    await aNote.locator(".num").click();
+    assert.equal(await page.locator(".item.sel .num").textContent(), "1");
+    await click(.55,.55);
+    assert.equal(await page.locator(".item.sel .num").textContent(), "2");
     await drag(.23,.3,.32,.41);
+    assert.equal(await aNote.locator(".coord").textContent(),"32%, 41% · 핀");
+    if (process.env.AF_SHOTS) await page.screenshot({path:path.join(process.env.AF_SHOTS,"editor.png"),scale:"css"});
     const right=await at(.55,.55);
     await page.mouse.click(right.x,right.y,{button:"right"});
     assert.equal(await page.getByLabel("2번 메모").count(),0);
@@ -264,6 +273,10 @@ async function run() {
     assert.equal(project.screens[0].annotations.length,1);
     assert.ok(Math.abs(pin.point.x-.32)<.01&&Math.abs(pin.point.y-.41)<.01);
     const handoff=await fs.readFile(path.join(out,"feedback.md"),"utf8");
+    assert.match(handoff,/## 전체 지시\n\n전체 톤 유지/);
+    assert.match(handoff,/32%, 41%/);
+    assert.doesNotMatch(handoff,/출처 주소/);
+    assert.equal(await sha(path.join(out,"original","sample.png")),before[0]);
     assert.match(handoff,/변경 요청: 색상을 조정/);
     assert.doesNotMatch(handoff,/수정 대상:/);
     assert.equal(pin.target,undefined);
@@ -290,6 +303,7 @@ async function run() {
     assert.ok(ink>15);
     assert.deepEqual(await Promise.all([input,jpg].map(sha)),before);
     await open(saved);
+    assert.equal(await button("overall").inputValue(),"전체 톤 유지");
     assert.equal(await page.getByLabel("1번 메모").inputValue(),"색상을 조정해 주세요.");
     assert.equal(await page.locator("#notes input").count(),0);
     const scale=await can.evaluate(el=>({ratio:devicePixelRatio,pixels:el.width,display:el.getBoundingClientRect().width}));
@@ -299,13 +313,12 @@ async function run() {
     await page.mouse.move(from.x,from.y); await page.mouse.down();
     await page.mouse.move(to.x,to.y,{steps:8});
     assert.notEqual(await can.evaluate(el=>el.toDataURL()),previewBefore);
-    assert.equal(await page.getByLabel("3번 메모").count(),0);
+    assert.equal(await page.getByLabel("2번 메모").count(),0);
     await page.mouse.up();
-    await page.getByLabel("3번 메모").fill("이 영역 확인");
-    const regionShift = 20/(await can.boundingBox()).height;
-    await drag(.56,.52-regionShift,.61,.58-regionShift);
+    await page.getByLabel("2번 메모").fill("이 영역 확인");
+    await drag(.56,.52,.61,.58);
     const areaSave=await save("영역 메모");
-    const area=areaSave.project.screens[0].annotations.find(a=>a.number===3);
+    const area=areaSave.project.screens[0].annotations.find(a=>a.number===2);
     assert.equal(area.type,"region"); assert.equal(area.memo,"이 영역 확인");
     assert.match(await fs.readFile(path.join(areaSave.dir,"feedback.md"),"utf8"),/위치: 영역 \(x=\d+~\d+, y=\d+~\d+\)/);
     assert.ok(Math.abs(area.points[0].x-.61)<.01&&Math.abs(area.points[0].y-.58)<.01);
@@ -322,31 +335,32 @@ async function run() {
     const exportedBadge = await app.evaluate(({nativeImage},{file,point})=>{
       const image=nativeImage.createFromPath(file), {width,height}=image.getSize();
       const radius=Math.max(12,Math.min(38,Math.round(Math.min(width,height)*.025)));
-      const x=Math.round(point.x*width-radius*.55), y=Math.round(point.y*height-radius*.55-4);
+      const x=Math.round(point.x*width-radius*.45), y=Math.round(point.y*height-radius*.42);
       const offset=(y*width+x)*4;
       return [...image.toBitmap().subarray(offset,offset+3)].reverse();
     },{file:path.join(areaSave.dir,"screen-001.png"),point:area.points[0]});
-    assert.ok([212,71,47].every((value,i)=>Math.abs(value-exportedBadge[i])<=8),"The saved image contains the same top-left coral badge.");
-    const badgeTheme = await page.evaluate(({points}) => {
-      const can=document.getElementById("canvas"), head=document.querySelector(".panel-head");
-      const palette=getComputedStyle(document.documentElement);
-      const ratioX=can.width/can.getBoundingClientRect().width, ratioY=can.height/can.getBoundingClientRect().height;
-      const ctx=can.getContext("2d");
-      const badgePixel=[...ctx.getImageData(Math.round(points[0].x*can.width-8*ratioX),Math.round(points[0].y*can.height-12*ratioY),1,1).data];
-      return {badgePixel, badgeCss:getComputedStyle(document.querySelector("#notes .card .badge")).backgroundColor,
-        gradient:getComputedStyle(document.getElementById("save")).backgroundImage,
-        blue:palette.getPropertyValue("--blue").trim(), text:getComputedStyle(head).color};
-    },area);
-    assert.deepEqual(badgeTheme.badgePixel,[212,71,47,255],"The mark near the top-left uses a coral badge.");
-    assert.equal(badgeTheme.badgeCss,"rgb(212, 71, 47)");
-    assert.match(badgeTheme.gradient,/linear-gradient/);
-    assert.equal(badgeTheme.blue,"#3848c7");
+    const violet = ([r,g,b]) => b > 210 && r > 65 && r < 140 && g < 100;
+    assert.ok(violet(exportedBadge),JSON.stringify(exportedBadge));
+    const badgePixel = await can.evaluate((el, point) => {
+      const scale = el.width/el.getBoundingClientRect().width;
+      return [...el.getContext("2d").getImageData(point.x*el.width-7*scale,point.y*el.height-6*scale,1,1).data];
+    },area.points[0]);
+    assert.ok(violet(badgePixel),JSON.stringify(badgePixel));
+    for(const el of [button("save"), aNote.locator(".num")])
+      assert.match(await el.evaluate(el => getComputedStyle(el).backgroundImage),/linear-gradient.*79, 70, 229.*124, 58, 237/);
     console.log("PASS 블루·보라 테마, 선택 영역 왼쪽 위 번호 배지 색·이동·저장");
     await open(areaSave.file);
-    assert.equal(await page.getByLabel("3번 메모").inputValue(),"이 영역 확인");
-    const areaBadge=await at(.61,.58-regionShift);
+    assert.equal(await page.getByLabel("2번 메모").inputValue(),"이 영역 확인");
+    const areaBadge=await at(.61,.58);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
-    assert.equal(await page.getByLabel("3번 메모").count(),0);
+    assert.equal(await page.getByLabel("2번 메모").count(),0);
+    await button("toolRegion").click();
+    await click(.5,.5);
+    assert.match(await page.locator(".item.sel .coord").textContent(),/22%×26% · 영역/);
+    await page.getByLabel("2번 메모").fill("번호 재정렬");
+    await page.getByLabel("1번 피드백 삭제").click();
+    assert.equal(await page.getByLabel("1번 메모").inputValue(), "번호 재정렬");
+    await button("toolPin").click();
     const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
     const priorName = await button("fileName").textContent();
     await open(pptx);
@@ -368,13 +382,13 @@ async function run() {
     assert.equal(await sha(pptx), pptxHash);
     await open(jpg);
     assert.equal(await button("fileName").textContent(),"sample.jpg");
-    await page.getByLabel("파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
-    await page.getByLabel("파일 경로",{exact:true}).press("Enter");
+    await page.getByLabel("URL 또는 파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
+    await page.getByLabel("URL 또는 파일 경로",{exact:true}).press("Enter");
     await button("busy").waitFor({state:"hidden"});
-    assert.equal(await button("kind").textContent(),"Markdown");
+    assert.equal(await button("fileName").textContent(),"sample.md");
     const encodedName = path.join(dir, "한글 100%.md");
     await fs.copyFile(path.join(dir, "sample.md"), encodedName);
-    const pathBox = page.getByLabel("파일 경로",{exact:true});
+    const pathBox = page.getByLabel("URL 또는 파일 경로",{exact:true});
     for (const address of [
       require("node:url").pathToFileURL(encodedName).href,
       path.join(dir, encodeURIComponent(path.basename(encodedName))),
@@ -388,7 +402,8 @@ async function run() {
     await page.getByLabel("1번 메모").fill("마크다운 메모");
     const md=await save();
     assert.equal(md.project.source.kind,"markdown");
-    console.log("PASS 버튼 2개, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown");
+    assert.ok((await fs.readFile(path.join(md.dir,"feedback.md"),"utf8")).includes(md.project.source.address));
+    console.log("PASS 주소 입력, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown");
     async function htmlCapture(scroll, full = false) {
       const previousCanvas=await can.evaluate(el=>el.toDataURL());
       const newWindow = app.waitForEvent("window", (p) => p !== page);
@@ -429,11 +444,13 @@ async function run() {
       if (full) assert.ok(info.y > 0, "Full capture must start from a scrolled preview.");
       await popup.getByRole("button",{name:full?"전체 화면 캡처":"현재 화면 캡처",exact:true}).click();
       await page.waitForFunction(previous=>document.getElementById("busy").hidden
-        && document.getElementById("kind").textContent==="HTML 캡처"
+        && document.getElementById("fileName").textContent==="sample.html"
         && document.getElementById("canvas").toDataURL()!==previous,previousCanvas);
       await click(.4,.4);
       await page.getByLabel("1번 메모").fill("HTML 메모");
-      return (await save()).project.screens[0];
+      const capture = await save();
+      assert.equal(await sha(path.join(capture.dir,"original","sample.html")),htmlHash);
+      return capture.project.screens[0];
     }
     const top = await htmlCapture(0),
       bottom = await htmlCapture(1300);
@@ -492,6 +509,29 @@ async function run() {
     await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
     await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.html");
     console.log("PASS 기본 스크립트 차단, 확인한 로컬 JS·JSON 실제 수치 표시, 외부 요청·Node·IPC·소켓 차단");
+    const webWindow = app.waitForEvent("window", p => p !== page);
+    await pathBox.fill(host + "/review");
+    await page.locator(".btn-go").click();
+    const web = await webWindow;
+    await web.waitForLoadState();
+    await button("busy").waitFor({state:"hidden"});
+    assert.ok(await web.locator("#localScripts").isHidden());
+    await web.locator("#capture").click();
+    await page.waitForFunction(() => document.getElementById("fileName").textContent === "127.0.0.1");
+    assert.equal(requests,1,"Web previews must not execute page scripts.");
+    await button("overall").fill("웹 페이지 확인");
+    const website = await save();
+    assert.equal(website.project.source.address,host + "/review");
+    assert.ok((await fs.readFile(path.join(website.dir,"feedback.md"),"utf8")).includes(host + "/review"));
+    console.log("PASS URL 열기, 웹 미리보기와 출처 주소 저장");
+    await pathBox.fill(host + "/image.png");
+    await pathBox.press("Enter");
+    await button("busy").waitFor({state:"hidden"});
+    assert.equal(await button("fileName").textContent(),"image.png");
+    assert.ok((await button("fileMeta").textContent()).includes(host + "/image.png"));
+    const webImage = await save();
+    assert.equal(webImage.project.screens[0].width,640);
+    assert.equal(await sha(path.join(webImage.dir,"original","image.png")),before[0]);
     const multi=structuredClone(project);
     multi.source={kind:"pptx",name:"가상 슬라이드.pptx"};
     const first=multi.screens[0];
@@ -508,7 +548,25 @@ async function run() {
     await simulatedPages.getByRole("button",{name:"슬라이드 2"}).click();
     await button("busy").waitFor({state:"hidden"});await click(.5,.5);
     await page.getByLabel("1번 메모").fill("두 번째 화면");
-    const result=(await save()).project;
+    assert.equal(await button("totalCount").textContent(),"전체 2개");
+    assert.equal(await button("overall").inputValue(),"전체 톤 유지");
+    assert.deepEqual(await page.locator(".pin-badge").allTextContents(),["1","1"]);
+    await button("prev").click();
+    await button("busy").waitFor({state:"hidden"});
+    assert.equal(await page.getByLabel("1번 메모").inputValue(),pin.memo);
+    await button("next").click();
+    await button("busy").waitFor({state:"hidden"});
+    if (process.env.AF_SHOTS) await page.screenshot({path:path.join(process.env.AF_SHOTS,"slides.png"),scale:"css"});
+    const slides = await save();
+    const result=slides.project;
+    if (process.env.AF_SHOTS) await toast.waitFor({state:"hidden"});
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(760,760));
+    await page.waitForFunction(() => innerWidth <= 920);
+    assert.equal(await page.locator(".page-list").evaluate(el=>getComputedStyle(el).flexDirection),"row");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector(".side").getBoundingClientRect().top >= document.querySelector("#viewport").getBoundingClientRect().bottom));
+    if (process.env.AF_SHOTS) await page.screenshot({path:path.join(process.env.AF_SHOTS,"narrow.png"),scale:"css"});
+
     assert.equal(result.screens[0].annotations.length,1);
     assert.equal(result.screens[0].annotations[0].target,"이전 저장본의 수정 대상");
     assert.equal(result.screens[1].annotations[0].memo,"두 번째 화면");
@@ -516,6 +574,7 @@ async function run() {
     assert.deepEqual(pageErrors,[]);
     console.log("PASS 기존 다중 화면 저장본 유지");
   } finally {
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().forEach(w => w.destroy())).catch(()=>{});
     await app.close();
     await new Promise((r) => server.close(r));
     await fs.rm(temp, { recursive: true, force: true });

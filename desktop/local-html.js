@@ -70,12 +70,13 @@ async function resolveAsset(root, address, dynamic = false) {
   const mime = types[ext] || (dynamic && dynamicTypes[ext]);
   return inside(root, real) && mime ? { file: real, mime } : null;
 }
-async function serve(root, request, dynamic = false) {
+async function serve(root, request, dynamic = false, onRead) {
   try {
     const asset =
       request.method === "GET" && (await resolveAsset(root, request.url, dynamic));
     if (asset) {
       const bytes = await readLimited(asset.file, 64 * 1024 * 1024);
+      if (asset.mime === "text/html") onRead?.(asset.file, bytes);
       const html = dynamic && asset.mime === "text/html";
       return new Response(html ? guardedHtml(bytes) : bytes, {
         headers: {
