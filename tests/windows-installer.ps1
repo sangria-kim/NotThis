@@ -74,6 +74,55 @@ function Remove-Test([string]$Path) {
     if ($result.ExitCode -ne 0 -or (Test-Path -LiteralPath $reg)) { throw 'Uninstall failed' }
 }
 
+# Use the actual Windows image lock, including for builds predating this installer.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SetupDialog {
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+}
+'@
+function Wait-SetupButton($Setup, [int]$Id) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        $Setup.Refresh()
+        if ($Setup.HasExited) { throw "Setup exited before showing button $Id" }
+        $window = $Setup.MainWindowHandle
+        if ($window -ne [IntPtr]::Zero) {
+            $button = [SetupDialog]::GetDlgItem($window, $Id)
+            if ($button -ne [IntPtr]::Zero) { return $button }
+        }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for setup button $Id"
+}
+function Test-RunningApp([string]$Path, [string]$Name) {
+    $exe = Join-Path $Path $Name
+    Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $exe -Force
+    $running = Start-Process -FilePath $exe -ArgumentList '-t 127.0.0.1' -WindowStyle Hidden -PassThru
+    $setup = $null
+    try {
+        Install-Test $Path 4
+        if ($running.HasExited) { throw "Setup terminated the running app: $Name" }
+        if ($Name -eq 'NotThis.exe') {
+            $setup = Start-Process -FilePath $installer -PassThru
+            $retry = Wait-SetupButton $setup 4 # IDRETRY before the directory page
+            if ($running.HasExited) { throw 'The prompt must leave the app running' }
+            $running.Kill()
+            $running.WaitForExit()
+            if (![SetupDialog]::PostMessageW($retry, 0x00F5, 0, 0)) { throw 'Could not click Retry' }
+            $null = Wait-SetupButton $setup 1 # IDOK on the directory page of this same installer
+        }
+    } finally {
+        # Only dispose of the test processes we started, before removing the fixture.
+        foreach ($child in @($running, $setup)) {
+            if ($child -and !$child.HasExited) { $child.Kill(); $child.WaitForExit() }
+        }
+    }
+    "PASS: running $Name blocked the upgrade before extraction"
+}
+
 try {
     $newPath = Join-Path $root 'Not yet created\MarkupNote'
     $other = Join-Path $root 'Different install'
@@ -84,7 +133,9 @@ try {
     $existingFeedback = Join-Path $newPath 'feedback\my-notes.md'
     Set-Content -LiteralPath $existingSample -Value 'edited sample'
     Set-Content -LiteralPath $existingFeedback -Value 'saved feedback'
+    Test-RunningApp $newPath 'NotThis.exe'
     Install-Test $newPath 0
+    if ((Get-Content -LiteralPath (Join-Path $newPath 'NotThis.exe')) -ne 'test fixture only') { throw 'Upgrade did not resume after closing the app' }
     if ((Get-Content -LiteralPath $existingSample) -ne 'edited sample' -or (Get-Content -LiteralPath $existingFeedback) -ne 'saved feedback') { throw 'Upgrade changed the workspace' }
     Install-Test $other 2
     Assert-Installed $newPath
@@ -115,6 +166,8 @@ try {
     Set-Content -LiteralPath (Join-Path $legacy 'Uninstall.exe') -Value 'legacy fixture'
     $null = New-Item -Path $reg -Force
     Set-ItemProperty -LiteralPath $reg -Name InstallLocation -Value $legacy
+    Test-RunningApp $legacy 'MarkupNote.exe'
+    if (Test-Path -LiteralPath (Join-Path $legacy 'NotThis.exe')) { throw 'Upgrade wrote files while MarkupNote was running' }
     $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw 'Upgrade from the legacy executable failed' }
     Assert-Installed $legacy
