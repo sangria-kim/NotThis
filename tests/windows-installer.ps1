@@ -1,4 +1,5 @@
-# Run only in a disposable Windows user profile. Use a fixture payload, not the app runtime.
+# Run only in a disposable Windows user profile.
+param([switch]$FullPackage)
 $ErrorActionPreference = 'Stop'
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MarkupNote'
 if (Test-Path -LiteralPath $reg) { throw 'Run this smoke test in an unused Windows profile.' }
@@ -123,6 +124,73 @@ function Test-RunningApp([string]$Path, [string]$Name) {
     "PASS: running $Name blocked the upgrade before extraction"
 }
 
+function Wait-AppWindow([string]$Exe) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $app = Get-Process -Name NotThis -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $Exe -and $_.MainWindowTitle -eq '이거 아니야' } |
+            Select-Object -First 1
+        if ($app) { return $app }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "App window did not open: $Exe"
+}
+
+function Test-FullPackage {
+    $path = Join-Path $root '실제 설치\NotThis'
+    $exe = Join-Path $path 'NotThis.exe'
+    $version = (Get-Content -Raw -LiteralPath (Join-Path $repo 'package.json') | ConvertFrom-Json).version
+    $candidate = Join-Path $repo "dist\NotThis-$version-win-x64-setup.exe"
+    $installer = Join-Path $repo 'previous\NotThis-1.0.1-rc.20-win-x64-setup.exe'
+    Install-Test $path 0
+    $note = Join-Path $path 'feedback\existing.md'
+    Set-Content -LiteralPath $note -Value 'keep this note'
+    $installer = $candidate
+    $setup = $null
+    try {
+        Start-Process -FilePath $exe
+        $old = Wait-AppWindow $exe
+        $setup = Start-Process -FilePath $installer -PassThru
+        $retry = Wait-SetupButton $setup 4
+        if ($old.HasExited -or (Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne '1.0.1-rc.20') {
+            throw 'Setup changed the running installation before confirmation'
+        }
+        'PASS: rc.20 is still open at the Retry prompt'
+        if (!$old.CloseMainWindow() -or !$old.WaitForExit(15000)) { throw 'Could not close the old app normally' }
+        if (![SetupDialog]::PostMessageW($retry, 0x00F5, 0, 0)) { throw 'Retry failed' }
+        $install = Wait-SetupButton $setup 1
+        if (![SetupDialog]::PostMessageW($install, 0x00F5, 0, 0)) { throw 'Install failed' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(120)
+        while ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne $version) {
+            if ($setup.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw 'Installer did not complete the upgrade' }
+            Start-Sleep -Milliseconds 250
+        }
+        Assert-Installed $path
+        if ((Get-Content -LiteralPath $note) -ne 'keep this note') { throw 'Upgrade lost feedback' }
+        foreach ($file in @('package.json','renderer\app.js','renderer\feedback-jpg.js','desktop\main.js')) {
+            if ((Get-FileHash (Join-Path $repo $file)).Hash -ne (Get-FileHash (Join-Path $path "resources\app\$file")).Hash) {
+                throw "Installed file differs from source: $file"
+            }
+        }
+        $finish = Wait-SetupButton $setup 1
+        if (![SetupDialog]::PostMessageW($finish, 0x00F5, 0, 0) -or !$setup.WaitForExit(15000) -or $setup.ExitCode -ne 0) {
+            throw 'Installer did not finish successfully'
+        }
+        $updated = Wait-AppWindow $exe
+        if (!$updated.CloseMainWindow() -or !$updated.WaitForExit(15000)) { throw 'Could not close the updated app' }
+        "PASS: upgraded rc.20 to $version in the same wizard, preserved feedback and launched the updated app"
+        Remove-Test $path
+        $fresh = Join-Path $root 'Fresh NotThis'
+        Install-Test $fresh 0
+        Assert-Installed $fresh
+        Remove-Test $fresh
+        "PASS: clean install and uninstall, SHA256 $((Get-FileHash $candidate).Hash)"
+    } finally {
+        if ($setup -and !$setup.HasExited) { $setup.Kill(); $setup.WaitForExit() }
+        Get-Process -Name NotThis -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+    }
+}
+
 try {
     $newPath = Join-Path $root 'Not yet created\MarkupNote'
     $other = Join-Path $root 'Different install'
@@ -182,6 +250,7 @@ try {
     Install-Test $occupiedPath 2
     if ((Get-Content -LiteralPath $foreign) -ne 'untouched' -or (Test-Path -LiteralPath $reg)) { throw 'Nonempty folder was modified' }
     'PASS: nested new and existing empty folders; same-path upgrade; relocation and occupied folder rejected; samples and saved feedback survive update, uninstall, and reinstall.'
+    if ($FullPackage) { Test-FullPackage }
 } finally {
     if (Test-Path -LiteralPath $reg) { Remove-Item -LiteralPath $reg -Force }
     Remove-Item -LiteralPath $root -Recurse -Force
