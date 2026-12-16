@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.20/NotThis-1.0.1-rc.20-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
+  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.21/NotThis-1.0.1-rc.21-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
   <br>
-  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.20">1.0.1-rc.20 시험판</a>　·　.exe</sub>
+  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.21">1.0.1-rc.21 시험판</a>　·　.exe</sub>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 ## 설치
 
 1. 이 저장소에 접근할 수 있는 GitHub 계정으로 로그인한 뒤 **Windows용 다운로드**를 누르세요.
-2. 설치 파일을 실행하세요. 앱 종료 안내가 뜨면 작업을 저장하고 **이거 아니야**를 닫은 뒤 **다시 시도**를 누르세요. 설치할 폴더를 선택하면 별도 런타임 없이 설치됩니다.
+2. 설치 파일을 실행하세요. 앱 종료 안내가 뜨면 작업을 저장하고 **이거 아니야** 또는 **마크업 노트**를 닫은 뒤 **다시 시도**를 누르세요. 같은 창에서 설치를 계속할 수 있습니다.
 3. 시작 메뉴에서 **이거 아니야**를 열고, **파일 열기**에서 `samples` 폴더의 예제로 시작해 보세요.
 
 설치 파일은 서명되지 않았습니다. 회사 기기에서는 사내 실행 정책을 확인하세요.
@@ -130,7 +130,7 @@ npm run test:ui
 npm run build:win -- "/path/to/electron-v45.0.0-win32-x64.zip"
 ~~~
 
-Windows 빌드에는 체크섬이 일치하는 Electron 45.0.0 압축 파일과 NSIS가 필요합니다. 설치 파일은 `dist/NotThis-버전-win-x64-setup.exe`로 생성됩니다. Windows 자동 테스트에서는 앱 동작과 설치 경로, 업데이트 후 피드백 보존을 검증합니다.
+Windows 빌드에는 체크섬이 일치하는 Electron 45.0.0 압축 파일과 NSIS가 필요합니다. 설치 파일은 `dist/NotThis-버전-win-x64-setup.exe`로 생성됩니다. Windows 자동 테스트에서는 새 설치와 제거, 실행 중인 이전 버전의 종료 안내, 같은 창에서 업데이트 재시도, 피드백 보존과 새 앱 실행을 검증합니다.
 
 [Windows 앱 아이콘](desktop/assets/notthis.ico)과 [Pretendard Variable 1.3.9](renderer/fonts/LICENSE.txt)를 사용합니다. 글꼴과 SIL Open Font License 1.1 사본은 설치 파일에 포함됩니다.
 
