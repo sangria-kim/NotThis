@@ -38,7 +38,7 @@ existingExecutable:
   GetFullPathName $ExistingDir "$ExistingDir"
   StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
-  Return
+  Goto done
 legacy:
   StrCpy $ExistingDir ""
   ReadRegStr $0 HKCU "${MARKUP_REG}" "UninstallString"
@@ -48,6 +48,32 @@ legacy:
   GetFullPathName $ExistingDir "${LEGACY_DEFAULT_DIR}"
   StrCmp $INSTDIR "${DEFAULT_DIR}" 0 +2
   StrCpy $INSTDIR $ExistingDir
+done:
+  Call CheckAppClosed
+FunctionEnd
+
+Function CheckAppClosed
+  StrCmp $ExistingDir "" done
+retry:
+  StrCpy $0 "NotThis.exe"
+checkFile:
+  IfFileExists "$ExistingDir\$0" 0 next
+  ; Probe the installed image without creating or truncating it. A running
+  ; image cannot be opened for GENERIC_WRITE, even with all share flags.
+  System::Call 'kernel32::CreateFileW(w "$ExistingDir\$0", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r1'
+  StrCmp $1 -1 busy
+  System::Call 'kernel32::CloseHandle(p r1)'
+next:
+  StrCmp $0 "MarkupNote.exe" done
+  StrCpy $0 "MarkupNote.exe"
+  Goto checkFile
+busy:
+  StrCpy $2 "이거 아니야"
+  StrCmp $0 "MarkupNote.exe" 0 +2
+  StrCpy $2 "마크업 노트"
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "설치하려면 ‘$2’ 앱을 종료해 주세요.$\r$\n$\r$\n작업을 저장하고 앱을 닫은 뒤 [다시 시도]를 누르세요.$\r$\n이 안내가 계속되면 설치 폴더의 쓰기 권한을 확인하세요." /SD IDCANCEL IDRETRY retry
+  SetErrorLevel 4
+  Quit
 done:
 FunctionEnd
 
@@ -138,6 +164,8 @@ FunctionEnd
 
 Section
   SetShellVarContext current
+  ; The app may have been reopened while the directory page was visible.
+  Call CheckAppClosed
   Call CheckInstallDirectory
   Pop $0
   StrCmp $0 "" +4

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - installer/windows.nsi
+      - scripts/package.cjs
+      - package.json
       - tests/windows-installer.ps1
       - .github/workflows/windows-installer.yml
 permissions:
@@ -16,6 +18,38 @@ jobs:
       - name: Install NSIS
         shell: pwsh
         run: choco install nsis --yes --no-progress
-      - name: Verify fresh paths and upgrades
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build the Windows x64 installer
         shell: pwsh
-        run: pwsh -NoProfile -File tests/windows-installer.ps1
+        run: |
+          npm install --no-package-lock --ignore-scripts
+          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+          $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).devDependencies.electron
+          $archive = "electron-v$version-win32-x64.zip"
+          curl.exe -fsSL --retry 3 "https://github.com/electron/electron/releases/download/v$version/$archive" -o $archive
+          if ($LASTEXITCODE) { throw 'Windows runtime download failed' }
+          npm run build:win -- $archive
+      - name: Download the last installer without the close prompt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.1-rc.20 -p '*-setup.exe' -D previous
+          if ($LASTEXITCODE) { throw 'Previous installer download failed' }
+          $previous = Get-Item previous\NotThis-1.0.1-rc.20-win-x64-setup.exe
+          if ((Get-FileHash $previous).Hash -ne 'a939e655075c4e6fcb7f66f7b04c88eee95ce6c415c0da9eea7a3da35950a463') {
+            throw 'Unexpected previous installer checksum'
+          }
+      - name: Verify paths, running app prompt and full package upgrade
+        shell: pwsh
+        run: ./tests/windows-installer.ps1 -FullPackage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-windows-installer
+          path: dist/*-setup.exe*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

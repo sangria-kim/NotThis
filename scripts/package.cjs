@@ -1,5 +1,5 @@
 "use strict";
-// Offline packaging on macOS/Linux. The installer contains the Windows runtime.
+// Offline packaging from a verified Windows runtime archive.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -25,7 +25,9 @@ const dist = path.join(root, "dist");
 fs.mkdirSync(dist, { recursive: true });
 fs.mkdirSync(payload);
 try {
-  execFileSync("unzip", ["-q", path.resolve(archive), "-d", payload]);
+  const windows = process.platform === "win32";
+  if (windows) execFileSync("tar.exe", ["-xf", path.resolve(archive), "-C", payload]);
+  else execFileSync("unzip", ["-q", path.resolve(archive), "-d", payload]);
   if (
     fs.readFileSync(path.join(payload, "version"), "utf8").trim() !== "45.0.0"
   )
@@ -74,17 +76,18 @@ try {
   const version = require("../package.json").version;
   const filename = `NotThis-${version}-win-x64-setup.exe`,
     installer = path.join(temp, filename);
+  const flag = windows ? "/" : "-";
   execFileSync(
     "makensis",
     [
-      "-V2",
-      "-INPUTCHARSET", "UTF8",
-      "-DOUTPUT_EXE=" + installer,
-      "-DAPP_VERSION=" + version,
-      "-DAPP_ICON=" + path.join(root, "desktop/assets/notthis.ico"),
-      "-DPAYLOAD=" + payload,
-      "-DSAMPLES=" + samples,
-      "-DDELETE_MANIFEST=" + manifestFile,
+      flag + "V2",
+      flag + "INPUTCHARSET", "UTF8",
+      flag + "DOUTPUT_EXE=" + installer,
+      flag + "DAPP_VERSION=" + version,
+      flag + "DAPP_ICON=" + path.join(root, "desktop/assets/notthis.ico"),
+      flag + "DPAYLOAD=" + payload,
+      flag + "DSAMPLES=" + samples,
+      flag + "DDELETE_MANIFEST=" + manifestFile,
       path.join(root, "installer/windows.nsi"),
     ],
     { stdio: "inherit" },
