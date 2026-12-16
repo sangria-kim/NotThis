@@ -487,7 +487,7 @@ handle("save", async (p, images, name) => {
   const parent=saveParent;
   writing=true;
   try {
-    const folder=await writeBundle(parent,p,images,decode,name,original);
+    const {folder,skipped}=await writeBundle(parent,p,images,decode,name,original);
     saveParent=null;
     let copied=false;
     try {
@@ -496,7 +496,7 @@ handle("save", async (p, images, name) => {
     } catch {
       // The files are already committed. Report a copy failure without retrying the save.
     }
-    return {folder,copied};
+    return {folder,copied,skipped};
   }finally{writing=false;}
 });
 ipcMain.on("dirty", (e, v) => {

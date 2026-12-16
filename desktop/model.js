@@ -165,12 +165,28 @@ function jpegSize(bytes) {
       ].includes(marker) &&
       len >= 8
     ) {
-      size(bytes.readUInt16BE(off + 5), bytes.readUInt16BE(off + 3));
-      return;
+      const width = bytes.readUInt16BE(off + 5), height = bytes.readUInt16BE(off + 3);
+      size(width, height);
+      return { width, height };
     }
     off += len;
   }
   throw new Error("JPG 이미지의 크기를 확인할 수 없습니다.");
+}
+function jpegData(image) {
+  const prefix = "data:image/jpeg;base64,";
+  check(image && typeof image.data === "string" && image.data.startsWith(prefix)
+    && image.data.length > prefix.length && image.data.length <= MAX_BYTES,
+    "피드백 JPG를 읽을 수 없습니다.");
+  size(image.width, image.height);
+  const encoded = image.data.slice(prefix.length), bytes = Buffer.from(encoded, "base64");
+  check(bytes.toString("base64") === encoded && bytes.length >= 4
+    && bytes.readUInt16BE(0) === 0xffd8 && bytes.readUInt16BE(bytes.length - 2) === 0xffd9,
+    "피드백 JPG가 손상되었습니다.");
+  const dimensions = jpegSize(bytes);
+  check(dimensions.width === image.width && dimensions.height === image.height,
+    "피드백 JPG의 내용과 크기가 일치하지 않습니다.");
+  return bytes;
 }
 async function readLimited(file, max = MAX_BYTES) {
   const h = await fs.open(file, "r");
@@ -231,6 +247,7 @@ module.exports = {
   localPath,
   resolveInputPath,
   jpegSize,
+  jpegData,
   validate,
   size,
   pngData,

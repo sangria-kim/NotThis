@@ -6,6 +6,8 @@ const path = require("node:path");
 const os = require("node:os");
 const {
   jpegSize,
+  jpegData,
+  size,
   validate,
   readLimited,
   resolveInputPath,
@@ -14,6 +16,9 @@ const {
 const { resolveAsset, serve } = require("../desktop/local-html");
 const { slideFiles } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
+const jpegFixture = require("node:fs").readFileSync(path.join(fixtures, "sample.jpg"));
+const feedbackJpg = { data: "data:image/jpeg;base64," + jpegFixture.toString("base64"), ...jpegSize(jpegFixture) };
+const exportImage = s => ({ screenId: s.id, png: s.png, feedbackJpg });
 async function project() {
   const png = await fs.readFile(path.join(fixtures, "sample.png"));
   return {
@@ -143,12 +148,14 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
     await fs.writeFile(p.source.originalPath,"원본");
     s.nextNumber=3;
     const png=s.png;
-    const out=await writeBundle(dir,p,[{screenId:s.id,png}]);
+    const {folder:out}=await writeBundle(dir,p,[exportImage(s)]);
     const saved=JSON.parse(await fs.readFile(path.join(out,"project.afreview"),"utf8"));
     assert.equal(saved.source.originalPath,undefined);
     assert.equal(saved.screens[0].nextNumber,3);
     assert.equal(await fs.readFile(p.source.originalPath,"utf8"),"원본");
-    assert.deepEqual(await fs.readdir(out),["feedback.md","original-001.png","project.afreview","screen-001.png"]);
+    assert.deepEqual(await fs.readdir(out),["feedback-001.jpg","feedback.md","original-001.png","project.afreview","screen-001.png"]);
+    assert.deepEqual(await fs.readFile(path.join(out,"feedback-001.jpg")),jpegFixture);
+    assert.deepEqual(await fs.readFile(path.join(out,"screen-001.png")),Buffer.from(png.split(",")[1],"base64"));
     assert.deepEqual(await fs.readFile(path.join(out,"original-001.png")),Buffer.from(s.png.split(",")[1],"base64"));
     const handoff=await fs.readFile(path.join(out,"feedback.md"),"utf8");
     assert.match(handoff,/original-001\.png/);
@@ -158,7 +165,7 @@ test("단일 저장 성공 시 프로젝트·번호 이미지·메모를 만들�
     assert.match(handoff,/변경 요청: 왼쪽/);
     assert.equal((handoff.match(/수정 대상:/g) || []).length, 1);
     assert.equal(saved.screens[0].annotations[0].target,s.annotations[0].target);
-    await assert.rejects(writeBundle(dir,p,[{screenId:s.id,png:"invalid"}],null,"실패"));
+    await assert.rejects(writeBundle(dir,p,[{...exportImage(s),png:"invalid"}],null,"실패"),/PNG/);
     assert.deepEqual((await fs.readdir(dir)).sort(),[path.basename(out),"원본.png"].sort());
     assert.equal(await fs.readFile(p.source.originalPath,"utf8"),"원본");
   }finally{await fs.rm(dir,{recursive:true,force:true});}
@@ -186,8 +193,8 @@ test("저장 이름은 새 하위 폴더만 만들고 기존 폴더와 잘못된
   const {writeBundle}=require("../desktop/save-bundle");
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"af-name-save-"));
   try {
-    const p=await project(), s=p.screens[0], imgs=[{screenId:s.id,png:s.png}];
-    const out=await writeBundle(dir,p,imgs,null,"dd");
+    const p=await project(), s=p.screens[0], imgs=[exportImage(s)];
+    const {folder:out}=await writeBundle(dir,p,imgs,null,"dd");
     assert.equal(out,path.join(dir,"dd"));
     const saved=await fs.readFile(path.join(out,"project.afreview"),"utf8");
     await assert.rejects(writeBundle(dir,p,imgs,null,"dd"),/같은 이름/);
@@ -277,11 +284,12 @@ test("PPT는 메모가 있는 페이지만 원래 번호로 저장하고 전체 
   first.annotations.length = 1;
   p.screens.push({...first, id:"two", slide:2, annotations:[]},
     {...first, id:"three", slide:3, annotations:[{...first.annotations[0],id:"third"}]});
-  const images = [first,p.screens[2]].map(s=>({screenId:s.id,png:s.png}));
-  const output = await writeBundle(dir,p,images,null,"검토");
+  const images = [first,p.screens[2]].map(exportImage);
+  const {folder:output} = await writeBundle(dir,p,images,null,"검토");
   const files = await fs.readdir(output);
   assert.deepEqual(files.filter(f=>f.endsWith(".png")).sort(),
     ["original-slide-01.png","original-slide-03.png","slide-01.png","slide-03.png"]);
+  assert.deepEqual(files.filter(f=>f.endsWith(".jpg")).sort(),["feedback-slide-01.jpg","feedback-slide-03.jpg"]);
   const md = await fs.readFile(path.join(output,"feedback.md"),"utf8");
   assert.ok(md.includes(p.source.address));
   assert.match(md,/## 전체 지시\n\n여백을 넓혀 주세요[\s\S]+## 1페이지[\s\S]+## 3페이지/);
@@ -356,4 +364,187 @@ test("승인한 HTML에서만 호환되는 차트 스크립트를 로컬로 대�
   assert.equal((await serve(root,lib)).status,403);
   assert.equal((await serve(root,lib,true)).status,200);
   assert.equal((await serve(root,{...lib,method:"POST"},true)).status,403);
+});
+
+const composite = require("../renderer/feedback-jpg");
+const measure = text => Array.from(text).length * 24;
+test("JPG 배치는 전체 한글·긴 문자열·줄바꿈·수정 대상·전체 지시·빈 메모를 원본 밖에 보존한다", async () => {
+  const p = await project(), s = p.screens[0];
+  s.annotations[0].target = "대상시작" + "수정대상".repeat(60) + "대상끝";
+  s.annotations[0].memo = "메모시작\r\n\r\n" + "한글XYZ".repeat(200) + "메모끝";
+  s.annotations[1].memo = "";
+  p.overall = "전체시작\n" + "전체지시".repeat(100) + "전체끝";
+  const result = composite.layout(p, s, measure);
+  assert.equal(result.title, "화면 1 / 1");
+  assert.deepEqual(result.original, {x:32, y:112, width:640, height:400});
+  const text = result.lines.map(l => l.text).join("");
+  assert.ok(text.includes("수정 대상: " + s.annotations[0].target));
+  assert.ok(text.includes(s.annotations[0].memo.replace(/[\r\n]/g, "")));
+  assert.ok(text.includes(p.overall.replace(/\n/g, "")));
+  assert.ok(text.includes("#2(미입력)"));
+  assert.ok(result.lines.some(l => l.text === ""));
+  for (const line of result.lines) {
+    assert.ok(line.x >= result.panel.x && line.x + line.width <= result.panel.x + result.panel.width);
+    assert.ok(line.y >= result.panel.y && line.y + line.height <= result.panel.y + result.panel.height);
+    assert.ok(line.x >= result.original.x + result.original.width || line.y >= result.original.y + result.original.height);
+    assert.ok(line.x + line.width <= result.width && line.y + line.height <= result.height);
+  }
+  assert.deepEqual([...composite.wrap("가나다\n\nabc\r\n끝", 48, measure)], ["가나","다","","ab","c","끝"]);
+  assert.deepEqual([...composite.wrap("가👨‍👩‍👧‍👦나", 2, s => [...new Intl.Segmenter("ko", {granularity:"grapheme"}).segment(s)].length)], ["가👨‍👩‍👧‍👦","나"]);
+});
+
+test("가로·세로·긴 화면과 많은 메모, 아래 대체 배치, 페이지 식별과 이미지 한계", async () => {
+  const p = await project(), s = p.screens[0];
+  for (const [width,height] of [[1,1],[1800,900],[600,1800],[640,12000],[16000,200]]) {
+    Object.assign(s, {width,height,annotations:[]});
+    const result = composite.layout(p,s,measure);
+    assert.equal(result.original.width,width);
+    assert.equal(result.original.height,height);
+    assert.ok(result.lines.some(l => l.text === "등록된 메모 없음"));
+    size(result.width,result.height);
+    if (width === 16000) assert.equal(result.placement,"below");
+  }
+  for (const [width,height] of [[16384,1],[4000,8000],[16385,10],[1,16385],[8000,4001]]) {
+    Object.assign(s,{width,height});
+    assert.throws(() => composite.layout(p,s,measure),/지원 크기/);
+  }
+  for (const [w,h] of [[16384,1],[1,16384],[4000,8000],[4000,8001],[16385,1],[0,10],[1.5,10]]) {
+    let valid = true;
+    try { size(w,h); } catch { valid = false; }
+    assert.equal(composite.fits(w,h),valid,`${w} × ${h}`);
+  }
+  Object.assign(s,{width:640,height:400});
+  s.annotations = Array.from({length:80},(_,i)=>({number:i+1,memo:`한글 메모 ${i+1}`}));
+  assert.ok(composite.layout(p,s,measure).lines.some(l=>l.text==="한글 메모 80"));
+  s.annotations = Array.from({length:10000},(_,i)=>({number:i+1,memo:"최대 메모"}));
+  assert.throws(()=>composite.layout(p,s,measure),/지원 크기/);
+  s.annotations=[];
+  p.screens.push({...s,id:"second"});
+  assert.equal(composite.layout(p,p.screens[1],measure).title,"화면 2 / 2");
+  p.source.kind="pptx";s.slide=3;
+  assert.equal(composite.layout(p,s,measure).title,"슬라이드 3");
+});
+
+test("JPG는 실제 JPEG 구조·정규 base64·치수·크기 한계를 검증한다", () => {
+  assert.deepEqual(jpegData(feedbackJpg),jpegFixture);
+  const data = bytes => "data:image/jpeg;base64," + bytes.toString("base64");
+  const damaged = Buffer.from(jpegFixture);damaged[0]=0;
+  for (const image of [undefined, {...feedbackJpg,data:feedbackJpg.data.replace("jpeg","png")},
+    {...feedbackJpg,data:feedbackJpg.data+"\n"}, {...feedbackJpg,data:data(damaged)},
+    {...feedbackJpg,data:data(jpegFixture.subarray(0,-2))}, {...feedbackJpg,data:data(Buffer.from([255,216,255,217]))},
+    {...feedbackJpg,width:feedbackJpg.width+1}, {...feedbackJpg,width:16385},
+    {...feedbackJpg,data:data(require("node:fs").readFileSync(path.join(fixtures,"sample.png")))}]) {
+    assert.throws(()=>jpegData(image));
+  }
+});
+
+test("필수 화면의 누락·중복은 전체 취소하고 JPG만 실패하면 나머지를 보존한다", async t => {
+  const {writeBundle} = require("../desktop/save-bundle");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"notthis-jpg-failure-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const p=await project();
+  p.screens.push({...p.screens[0],id:"second",annotations:[]});
+  const good=p.screens.map(exportImage);
+  for (const images of [[], [good[0]], [good[0],good[0]], [good[0],{...good[1],screenId:"unknown"}]]) {
+    await assert.rejects(writeBundle(dir,p,images,null,"실패"));
+    assert.deepEqual(await fs.readdir(dir),[]);
+  }
+  const calls=[];
+  const {folder:out}=await writeBundle(dir,p,good,(bytes,w,h)=>calls.push([bytes[0],w,h]),"정상");
+  assert.equal(calls.filter(c=>c[0]===255).length,2);
+  assert.deepEqual((await fs.readdir(out)).filter(f=>f.endsWith(".jpg")),["feedback-001.jpg","feedback-002.jpg"]);
+  for (const [name, image] of [["누락",undefined],["손상",{...feedbackJpg,data:"data:,"}]]) {
+    const result=await writeBundle(dir,p,[good[0],{...good[1],feedbackJpg:image}],null,name);
+    assert.match(result.skipped.join(),/화면 2/);
+    assert.deepEqual((await fs.readdir(result.folder)).filter(f=>f.endsWith(".jpg")),["feedback-001.jpg"]);
+    assert.ok((await fs.stat(path.join(result.folder,"screen-002.png"))).size);
+  }
+  const rejected=await writeBundle(dir,p,good,bytes=>{
+    if(bytes[0]===255)throw new Error("JPEG 디코더 거부");
+  },"디코딩 실패");
+  assert.equal(rejected.skipped.length,2);
+  assert.deepEqual((await fs.readdir(rejected.folder)).filter(f=>f.endsWith(".jpg")),[]);
+  await assert.rejects(writeBundle(dir,p,good,()=>{throw new Error("PNG 디코더 거부");},"원본 실패"),/PNG 디코더/);
+  await assert.rejects(fs.stat(path.join(dir,"원본 실패")),{code:"ENOENT"});
+  p.source.kind="pptx";
+  p.screens.forEach((s,i)=>{s.slide=i+1;s.annotations=[];});
+  p.overall="전체 지시만";
+  const {folder:empty}=await writeBundle(dir,p,[],null,"표시 없음");
+  assert.deepEqual(await fs.readdir(empty),["feedback.md","project.afreview"]);
+});
+
+// Exercise filesystem faults and the exact byte budget without allocating 200 MiB fixtures.
+async function bundleWith(overrides) {
+  const source=await fs.readFile(path.join(__dirname,"../desktop/save-bundle.js"),"utf8");
+  const localRequire=require("node:module").createRequire(path.join(__dirname,"../desktop/save-bundle.js"));
+  const module={exports:{}};
+  require("node:vm").runInNewContext(source,{module,Buffer,require:id=>overrides[id]||localRequire(id)});
+  return module.exports.writeBundle;
+}
+
+test("JPG 바이트를 전체 용량에 포함하고 JPG 쓰기 실패에서도 원본과 기존 저장본을 보존한다", async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"notthis-jpg-atomic-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const p=await project(), s=p.screens[0], images=[exportImage(s)];
+  const original=Buffer.from("원본 보존");
+  const originalFile={name:"원본.md",bytes:original};
+  const baseline=Buffer.byteLength(JSON.stringify(p))+Buffer.from(s.png.split(",")[1],"base64").length*2+original.length;
+  const model=require("../desktop/model");
+  const reference=await require("../desktop/save-bundle").writeBundle(dir,p,images,null,"기준",originalFile);
+  const mdBytes=(await fs.stat(path.join(reference.folder,"feedback.md"))).size;
+  const total=baseline+mdBytes+jpegFixture.length;
+  const tooSmall=await bundleWith({"./model":{...model,MAX_BYTES:total-1}});
+  const limited=await tooSmall(dir,p,images,null,"초과",originalFile);
+  assert.match(limited.skipped.join(),/화면 1 용량 초과/);
+  assert.deepEqual(await fs.readFile(path.join(limited.folder,"original","원본.md")),original);
+  await assert.rejects(fs.stat(path.join(limited.folder,"feedback-001.jpg")),{code:"ENOENT"});
+  const exact=await bundleWith({"./model":{...model,MAX_BYTES:total}});
+  const {folder:out,skipped}=await exact(dir,p,images,null,"정상",originalFile);
+  assert.equal(skipped.length,0);
+  assert.deepEqual(await fs.readFile(path.join(out,"feedback-001.jpg")),jpegFixture);
+  const saved=await fs.readFile(path.join(out,"project.afreview"));
+  const faulty=await bundleWith({"node:fs/promises":{...fs,writeFile:async(file,...args)=>{
+    if(file.endsWith(".jpg")){
+      await fs.writeFile(file,"partial");
+      throw new Error("JPG 쓰기 실패");
+    }
+    return fs.writeFile(file,...args);
+  }}});
+  const partial=await faulty(dir,p,images,null,"쓰기 실패",originalFile);
+  assert.match(partial.skipped.join(),/화면 1 파일 쓰기 실패/);
+  await assert.rejects(fs.stat(path.join(partial.folder,"feedback-001.jpg")),{code:"ENOENT"});
+  for (const folder of [out,partial.folder,limited.folder]) {
+    assert.deepEqual(await fs.readFile(path.join(folder,"project.afreview")),saved);
+    assert.deepEqual(await fs.readFile(path.join(folder,"original","원본.md")),original);
+  }
+  const mandatory=await bundleWith({"./model":{...model,MAX_BYTES:baseline-1}});
+  await assert.rejects(mandatory(dir,p,images,null,"기본 용량 초과",originalFile),/저장본 용량/);
+  assert.ok(!(await fs.readdir(dir)).some(f=>f.startsWith(".memo-") || f==="기본 용량 초과"));
+});
+
+test("앞쪽 JPG보다 뒷쪽 필수 PNG에 용량을 우선 배정한다",async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"notthis-jpg-budget-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const p=await project();
+  p.screens.push({...p.screens[0],id:"other",annotations:[]});
+  const baseline=Buffer.byteLength(JSON.stringify(p))+4*Buffer.from(p.screens[0].png.split(",")[1],"base64").length;
+  const reference=await require("../desktop/save-bundle").writeBundle(dir,p,p.screens.map(exportImage),null,"기준");
+  const mdBytes=(await fs.stat(path.join(reference.folder,"feedback.md"))).size;
+  const write=await bundleWith({"./model":{...require("../desktop/model"),MAX_BYTES:baseline+mdBytes+jpegFixture.length}});
+  const {folder,skipped}=await write(dir,p,p.screens.map(exportImage));
+  assert.match(skipped.join(),/화면 2 용량 초과/);
+  assert.deepEqual((await fs.readdir(folder)).filter(f=>f.endsWith(".jpg")),["feedback-001.jpg"]);
+  assert.ok((await fs.stat(path.join(folder,"screen-002.png"))).size);
+});
+
+test("렌더러는 JPG 예산이 소진되면 PNG를 보존하고 합성을 중단한다",async t=>{
+  const p=await project(),s=p.screens[0];
+  t.mock.method(composite,"ready",async()=>{});
+  const render=t.mock.method(composite,"render",()=>feedbackJpg);
+  const make=await composite.exporter(p,p.screens,2*s.png.length+feedbackJpg.data.length);
+  assert.equal(make(s,null,s.png).feedbackJpg,feedbackJpg);
+  const next=make(s,null,s.png);
+  assert.equal(next.png,s.png);
+  assert.equal(next.jpgIssue,"budget");
+  assert.equal(render.mock.callCount(),1);
 });

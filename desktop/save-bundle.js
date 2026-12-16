@@ -2,7 +2,7 @@
 const fs=require("node:fs/promises");
 const path=require("node:path");
 const {randomUUID}=require("node:crypto");
-const {check,validate,pngData,MAX_BYTES,localPath}=require("./model");
+const {check,validate,pngData,jpegData,MAX_BYTES,localPath}=require("./model");
 const {coordinates,exportScreens}=require("../renderer/feedback");
 const escape=(text)=>text.replace(/[\u0000-\u001f\u007f]/g," ").replace(/[\\\x60*_{}\[\]<>()#+\-.!|~&]/g,"\\$&");
 function bundleName(value) {
@@ -37,15 +37,55 @@ function location(annotation, width, height) {
 function memoText(text){
   return text.split(/\r\n?|\n/).map(escape).join("\n    ");
 }
+const jpgIssues = new Map([
+  ["font", "글꼴 로드 실패"], ["size", "크기 초과"],
+  ["budget", "용량 초과"], ["render", "이미지 생성 실패"],
+]);
+
+// Optional outputs must never consume space reserved for the existing bundle.
+async function writeFeedbackImages(temp, pending, decode, remaining) {
+  const skipped = [];
+  for (const {item, file, label} of pending) {
+    if (!item.feedbackJpg) {
+      skipped.push(label + " " + (jpgIssues.get(item.jpgIssue) || "이미지 누락"));
+      continue;
+    }
+    let jpg;
+    try {
+      const image = item.feedbackJpg;
+      jpg = jpegData(image);
+      if (jpg.length > remaining) {
+        skipped.push(label + " 용량 초과");
+        continue;
+      }
+      if (decode) decode(jpg, image.width, image.height);
+    } catch {
+      skipped.push(label + " 이미지 검증 실패");
+      continue;
+    }
+    const target = path.join(temp, file);
+    try {
+      await fs.writeFile(target, jpg, {flag:"wx"});
+      remaining -= jpg.length;
+    } catch (error) {
+      // A short write may have left a corrupt file. Never publish it.
+      if (error.code === "EEXIST") throw error;
+      await fs.rm(target, {force:true});
+      skipped.push(label + " 파일 쓰기 실패");
+    }
+  }
+  return skipped;
+}
 async function writeBundle(parent,project,images,decode,name,originalFile) {
   check(localPath(parent),"로컬 저장 위치를 선택해 주세요.");
   validate(project);
   const marked=exportScreens(project);
   check(Array.isArray(images)&&images.length===marked.length,"저장할 번호 이미지가 일치하지 않습니다.");
   const map=new Map();
+  const ids=new Set(marked.map(s=>s.id));
   for(const a of images){
-    check(a&&typeof a.screenId==="string"&&!map.has(a.screenId),"저장할 번호 이미지가 중복됐습니다.");
-    map.set(a.screenId,a.png);
+    check(a&&ids.has(a.screenId)&&!map.has(a.screenId),"저장할 번호 이미지의 식별자가 일치하지 않거나 중복됐습니다.");
+    map.set(a.screenId,a);
   }
   const clean={...project,source:{name:project.source.name,kind:project.source.kind,address:project.source.address}};
   const json=JSON.stringify(clean);
@@ -54,6 +94,8 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
   const id=randomUUID(),temp=path.join(parent,".memo-"+id);
   const out=path.join(parent,name===undefined?"memo-"+id:bundleName(name));
   await ensureAvailable(out);
+  const pending=[];
+  let skipped;
   await fs.mkdir(temp);
   try{
     await fs.writeFile(path.join(temp,"project.afreview"),json,{flag:"wx"});
@@ -81,7 +123,8 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
     }
     if (project.overall?.trim()) md.push("## 전체 지시", "", memoText(project.overall.trim()), "");
     for(const [i,s] of marked.entries()){
-      const png=pngData(map.get(s.id),s.width,s.height);
+      const item=map.get(s.id);
+      const png=pngData(item.png,s.width,s.height);
       const original=pngData(s.png,s.width,s.height);
       bytes+=png.length+original.length;
       check(bytes<=MAX_BYTES,"저장본 용량이 200MB를 초과했습니다.");
@@ -92,6 +135,8 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
       const originalFile = slide ? "original-slide-"+slide+".png" : "original-"+suffix;
       await fs.writeFile(path.join(temp,originalFile),original,{flag:"wx"});
       await fs.writeFile(path.join(temp,f),png,{flag:"wx"});
+      const feedbackFile=slide?"feedback-slide-"+slide+".jpg":"feedback-"+String(i+1).padStart(3,"0")+".jpg";
+      pending.push({item, file:feedbackFile, label:slide?"슬라이드 "+s.slide:"화면 "+(i+1)});
       md.push("## "+(slide ? s.slide+"페이지 · " : "")+escape(s.label),"","- [표시 없는 원본 화면]("+originalFile+")",
         "- [번호 표시 이미지]("+f+")","- 해상도: "+s.width+" × "+s.height+" px","");
       for(const a of s.annotations){
@@ -102,13 +147,17 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
       }
       md.push("");
     }
-    await fs.writeFile(path.join(temp,"feedback.md"),md.join("\n"),{flag:"wx"});
+    const markdown=md.join("\n");
+    await fs.writeFile(path.join(temp,"feedback.md"),markdown,{flag:"wx"});
+    // Preserve the legacy limit for required files. Include the Markdown
+    // when determining the space available for additional JPEGs.
+    skipped=await writeFeedbackImages(temp,pending,decode,MAX_BYTES-bytes-Buffer.byteLength(markdown));
     await ensureAvailable(out);
     await fs.rename(temp,out);
   }catch(e){
     await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});
     throw e;
   }
-  return out;
+  return {folder:out,skipped};
 }
 module.exports={writeBundle};

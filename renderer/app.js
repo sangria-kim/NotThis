@@ -12,6 +12,7 @@
     mode = "home",
     changed = false,
     waiting = false;
+  let editRevision = 0;
   let gesture = null,
     toastTimer = null;
   let spaceHeld = false, pan = null, wheelDelta = 0;
@@ -23,7 +24,7 @@
     if (duration > 0) toastTimer = setTimeout(() => ($("toast").hidden = true), duration);
   }
   function dirty(val) {
-    if (val) $("toast").hidden = true;
+    if (val) { editRevision++; $("toast").hidden = true; }
     changed = val;
     af.dirty(val);
     syncHeader();
@@ -521,17 +522,34 @@
     dialogLock(true);
     $("saveError").hidden=true;
     try {
+      const savingProject=project, revision=editRevision;
+      const snapshot=structuredClone(savingProject);
+      const screens=window.feedback.exportScreens(snapshot);
+      const exportImage=await window.feedbackJpg.exporter(snapshot,screens);
       const output=[];
-      for(const s of window.feedback.exportScreens(project)){
-        const source=new Image();source.src=s.png;await source.decode();
-        const out=document.createElement("canvas");out.width=s.width;out.height=s.height;
-        draw.paint(out,source,s.annotations);
-        output.push({screenId:s.id,png:out.toDataURL("image/png")});
+      for(const s of screens){
+        const source=new Image(),out=document.createElement("canvas");
+        try {
+          source.src=s.png;await source.decode();
+          out.width=s.width;out.height=s.height;
+          draw.paint(out,source,s.annotations);
+          output.push(exportImage(s,out,out.toDataURL("image/png")));
+        } catch(error) {
+          const label=snapshot.source.kind==="pptx"?"슬라이드 "+s.slide:"화면 "+(snapshot.screens.indexOf(s)+1);
+          throw new Error(label+": "+error.message);
+        } finally {
+          out.width=out.height=1;
+          source.src="";
+        }
       }
-      const {folder,copied}=await value(af.save(project,output,name));
-      dirty(false);
+      const {folder,copied,skipped}=await value(af.save(snapshot,output,name));
+      if(project===savingProject && revision===editRevision)dirty(false);
       saveDialog.close();
-      notify("저장 완료 · "+(copied?"폴더 경로 복사됨":"폴더 경로를 복사하지 못했습니다")+" · "+folder,2000);
+      const status=copied?"폴더 경로 복사됨":"폴더 경로를 복사하지 못했습니다";
+      if(skipped.length){
+        const details=skipped.slice(0,3).join(", ")+(skipped.length>3?" 외 "+(skipped.length-3)+"장":"");
+        notify("기본 파일 저장 완료 · 합성 JPG "+skipped.length+"장 제외 ("+details+") · "+status+" · "+folder,10000);
+      }else notify("저장 완료 · "+status+" · "+folder,2000);
     }catch(e){saveError(e);}
     finally {dialogLock(false);if(saveDialog.open)$("saveName").focus();}
   };
