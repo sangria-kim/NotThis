@@ -2,13 +2,6 @@
 
 // Run only in an isolated world. Page code cannot replace the helpers we use
 // for inspecting layout or deciding when to capture.
-function inspectScripts() {
-  return [...document.scripts].some(script => {
-    const type = script.type.trim().split(";")[0].toLowerCase();
-    return !type || type === "module" || /\/(?:x-)?(?:java|ecma)script/.test(type);
-  }) || !!document.querySelector("[onload], [onpageshow]");
-}
-
 async function settle(full) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -51,10 +44,6 @@ async function settle(full) {
   }
 }
 
-function hasScripts(wc) {
-  return wc.executeJavaScriptInIsolatedWorld(1001, [{code:'(' + inspectScripts + ')()'}]);
-}
-
 async function waitForRender(wc, full = false) {
   let timer;
   try {
@@ -69,4 +58,4 @@ async function waitForRender(wc, full = false) {
   }
 }
 
-module.exports = {hasScripts, waitForRender};
+module.exports = {waitForRender};

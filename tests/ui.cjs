@@ -95,7 +95,7 @@ async function run() {
     page.on("pageerror", (e) => pageErrors.push(e.message));
     page.on("dialog", (d) => d.accept());
     assert.deepEqual((await page.locator("header button").allTextContents()).map(t => t.trim()),
-      ["파일 열기","열기","핀","영역","−","+"]);
+      ["파일 열기","열기","−","+"]);
     assert.ok(await page.locator("#save").isHidden());
     const nativeClipboard = process.platform === "win32" && process.env.CI === "true";
     await app.evaluate(({clipboard}, native) => {
@@ -257,8 +257,9 @@ async function run() {
     await button("zoomIn").click();
     assert.equal(await button("zoomVal").textContent(),"110%");
     await button("zoomOut").click();
-    console.log("PASS 주소창, 도구, 피드백 패널과 저장 버튼");
+    console.log("PASS 주소창, 확대·축소, 피드백 패널과 저장 버튼");
     const can = button("canvas");
+    assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"default");
     const at = async (x, y) => {
       // At 2× scale a Windows runner may start in the stacked layout.
       // Focusing a memo scrolls the canvas away. Bring the panel back before measuring.
@@ -327,7 +328,7 @@ async function run() {
     const firstMemo = page.getByLabel("1번 메모");
     await firstMemo.press("Space");
     assert.equal(await firstMemo.inputValue()," ","Space must still enter text inside a memo.");
-    assert.notEqual(await can.evaluate(el=>getComputedStyle(el).cursor),"grab");
+    assert.equal(await can.evaluate(el=>getComputedStyle(el).cursor),"default");
     console.log("PASS 일반 휠 스크롤, Ctrl+휠 커서 기준 확대·축소, 스페이스 드래그, 메모 입력");
     assert.equal(await page.locator("#notes input").count(),0);
     const aNote=page.locator("#notes .item").first();
@@ -444,13 +445,11 @@ async function run() {
     const areaBadge=await at(.61,.58);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
     assert.equal(await page.getByLabel("2번 메모").count(),0);
-    await button("toolRegion").click();
     await click(.5,.5);
-    assert.match(await page.locator(".item.sel .coord").textContent(),/22%×26% · 영역/);
+    assert.match(await page.locator(".item.sel .coord").textContent(),/ · 핀$/);
     await page.getByLabel("2번 메모").fill("번호 재정렬");
     await page.getByLabel("1번 피드백 삭제").click();
     assert.equal(await page.getByLabel("1번 메모").inputValue(), "번호 재정렬");
-    await button("toolPin").click();
     const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
     const priorName = await button("fileName").textContent();
     await open(pptx);
@@ -462,8 +461,8 @@ async function run() {
       await button("busy").waitFor({state:"hidden"});
       assert.equal(await pages.getByRole("button", {name:"슬라이드 2"}).getAttribute("aria-current"),"page");
       assert.notEqual(await can.evaluate((node) => node.toDataURL()),firstSlide);
-      await button("toolPin").click();
       await click(.3,.25);
+      assert.match(await page.locator(".item.sel .coord").textContent(),/ · 핀$/);
       await page.getByLabel("1번 메모",{exact:true}).fill("두 번째 페이지 검토");
       const converted=await save("PowerPoint 실제 변환");
       assert.deepEqual((await fs.readdir(converted.dir)).filter(f=>f.endsWith(".jpg")),["feedback-slide-02.jpg"]);
@@ -502,14 +501,10 @@ async function run() {
     assert.ok((await fs.readFile(path.join(md.dir,"feedback.md"),"utf8")).includes(md.project.source.address));
     console.log("PASS 주소 입력, 2배율 배지, 점·영역 드래그 미리보기·이동·삭제, 저장 PNG·AI용 원본과 위치 메모·원본 해시·번호 유지, JPG·Markdown");
     await app.evaluate(({dialog}) => {
-      globalThis.scriptPrompts = [];
-      const original = dialog.showMessageBox.bind(dialog);
-      globalThis.allowScripts = false;
+      globalThis.previewPrompts = [];
       dialog.showMessageBox = async (...args) => {
-        const options = args.at(-1);
-        if (options.buttons?.[0] !== "수치와 차트 표시") return original(...args);
-        globalThis.scriptPrompts.push(options.message);
-        return {response:globalThis.allowScripts ? 0 : 1};
+        globalThis.previewPrompts.push(args.at(-1).message);
+        return {response:1};
       };
     });
     async function htmlCapture(scroll, full = false) {
@@ -544,7 +539,7 @@ async function run() {
             ');return {title:document.title,css:getComputedStyle(document.querySelector("section")).backgroundColor,image:document.images[0].naturalWidth,remote:document.getElementById("remote")?.naturalWidth,font:document.fonts.check("20px LocalSample"),y:scrollY};})()',
         );
       }, scroll);
-      assert.equal(info.title, "검토용 시안");
+      assert.equal(info.title, "스크립트 실행됨");
       assert.equal(info.css, "rgb(218, 233, 205)");
       assert.equal(info.image, 640);
       assert.equal(info.remote, 0);
@@ -583,9 +578,9 @@ async function run() {
     assert.equal(requests, 0);
     assert.equal(await sha(html), htmlHash);
     console.log(
-      "PASS HTML 로컬 CSS·이미지·글꼴, 스크립트 및 외부 요청 차단, 스크롤 전후 캡처, 원본 해시",
+      "PASS HTML 로컬 CSS·이미지·글꼴·스크립트, 외부 요청 차단, 스크롤 전후 캡처, 원본 해시",
     );
-    const dynamic = path.join(dir, "dynamic.html");
+    const dynamic = path.join(dir, "dynamic.htm");
     await fs.writeFile(path.join(dir, "metrics.json"), JSON.stringify({count:137}));
     await fs.writeFile(path.join(dir, "metrics.js"), [
       'fetch("./metrics.json").then(r=>r.json()).then(d=>document.querySelector("#total").textContent=d.count);',
@@ -595,18 +590,13 @@ async function run() {
     await fs.writeFile(dynamic, '<!doctype html><meta charset="utf-8"><p id="total">불러오는 중</p><script src="./metrics.js"></script>'
       + '<script>document.body.dataset.inline="ok"</script>');
     const newDynamicWindow = app.waitForEvent("window", (p) => p !== page);
-    await open(dynamic);
+    await drop(dynamic);
     const dynamicPopup = await newDynamicWindow;
     const dynamicView = async (js) => app.evaluate(async ({webContents}, source) => {
       const wc = webContents.getAllWebContents().find(w=>w.getURL().startsWith("af-local:"));
       return wc.executeJavaScript(source);
     },js);
-    assert.equal(await dynamicView('document.querySelector("#total").textContent'),"불러오는 중");
-    dynamicPopup.once("dialog", d=>d.dismiss());
-    await dynamicPopup.getByRole("button",{name:"로컬 스크립트 실행"}).click();
-    assert.equal(await dynamicView('document.body.dataset.inline ?? null'),null);
-    dynamicPopup.once("dialog", d=>d.accept());
-    await dynamicPopup.getByRole("button",{name:"로컬 스크립트 실행"}).click();
+    assert.equal(await dynamicPopup.locator("#localScripts").count(),0);
     await dynamicPopup.getByText("외부 스크립트·데이터 차단",{exact:true}).waitFor();
     const metrics = await dynamicView(`(async()=>{for(let i=0;i<100 && !/^137$/.test(document.querySelector("#total").textContent);i++){
       await new Promise(r=>setTimeout(r,20));
@@ -615,10 +605,8 @@ async function run() {
     assert.deepEqual(metrics,["137","ok","blocked","undefined,undefined,undefined,undefined"]);
     assert.equal(requests, 0);
     await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
-    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.html");
-    console.log("PASS 기본 스크립트 차단, 확인한 로컬 JS·JSON 실제 수치 표시, 외부 요청·Node·IPC·소켓 차단");
-    assert.ok((await app.evaluate(() => globalThis.scriptPrompts)).includes("이 HTML의 수치와 차트를 표시할까요?"));
-    await app.evaluate(() => { globalThis.allowScripts = true; });
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.htm");
+    console.log("PASS 로컬 JS·JSON 수치 자동 표시, 외부 요청·Node·IPC·소켓 차단");
     const dashboard = path.join(dir,"한글 보고서.html");
     await fs.writeFile(path.join(dir,"수량.csv"),"value\n421");
     await fs.writeFile(dashboard, String.raw`<!doctype html><meta charset="utf-8">
@@ -646,9 +634,13 @@ async function run() {
         }).observe(document.querySelector("#bottom"));
       </script>`);
     const dashboardWindow = app.waitForEvent("window", p => p !== page);
-    await open(dashboard);
+    await pathBox.fill(dashboard);
+    await pathBox.press("Enter");
+    await button("busy").waitFor({state:"hidden"});
     const chartPopup = await dashboardWindow;
-    await chartPopup.getByText("로컬 동적 미리보기").waitFor();
+    await chartPopup.getByText("수치·차트 자동 표시").waitFor();
+    assert.deepEqual(await app.evaluate(() => globalThis.previewPrompts),[]);
+    await dynamicView(`(async()=>{for(let i=0;i<100 && !window.lineChart;i++) await new Promise(r=>setTimeout(r,20));})()`);
     assert.equal(await dynamicView('document.querySelector("#metric").textContent'), "421");
     assert.deepEqual(await dynamicView('[window.barsChart.data.datasets[0].data[0], ...window.lineChart.getOption().series[0].data]'),[421,77,89]);
     assert.equal(await dynamicView('document.querySelector("#bottom").textContent'), "—");
@@ -664,7 +656,7 @@ async function run() {
     assert.ok([19,122,82].every((n,i)=>Math.abs(n-green[i])<10), JSON.stringify(green));
     assert.equal(await sha(dashboard), await sha(path.join(report.dir,"original","한글 보고서.html")));
     assert.equal(requests, 0);
-    console.log("PASS 열 때 동적 표시 선택, CSV 수치, 스크롤 아래 늦게 나타나는 수치의 전체 캡처");
+    console.log("PASS 확인 없이 CSV 수치와 차트 자동 표시, 스크롤 아래 늦게 나타나는 수치의 전체 캡처");
 
     const webWindow = app.waitForEvent("window", p => p !== page);
     await pathBox.fill(host + "/review");
@@ -672,7 +664,7 @@ async function run() {
     const web = await webWindow;
     await web.waitForLoadState();
     await button("busy").waitFor({state:"hidden"});
-    assert.ok(await web.locator("#localScripts").isHidden());
+    assert.equal(await web.locator("#scriptStatus").textContent(),"웹 미리보기 · 스크립트 차단");
     await web.locator("#capture").click();
     await page.waitForFunction(() => document.getElementById("fileName").textContent === "127.0.0.1");
     assert.equal(requests,1,"Web previews must not execute page scripts.");

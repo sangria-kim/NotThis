@@ -31,7 +31,6 @@
   }
   function syncHeader() {
     $("save").disabled = !project;
-    for (const id of ["toolPin", "toolRegion"]) $(id).disabled = !project;
     $("zoomOut").disabled = !project || zoom <= 0.5;
     $("zoomIn").disabled = !project || zoom >= 3;
     $("zoomVal").value = Math.round(zoom * 100) + "%";
@@ -107,13 +106,6 @@
   }
   $("zoomOut").onclick = () => zoomBy(-1);
   $("zoomIn").onclick = () => zoomBy(1);
-  function selectTool(region) {
-    $("toolPin").setAttribute("aria-pressed", String(!region));
-    $("toolRegion").setAttribute("aria-pressed", String(region));
-    canvas.classList.toggle("region-mode", region);
-  }
-  $("toolPin").onclick = () => selectTool(false);
-  $("toolRegion").onclick = () => selectTool(true);
   viewport.addEventListener("wheel", (e) => {
     if (!e.ctrlKey) {
       wheelDelta = 0;
@@ -202,7 +194,6 @@
     gesture = null;
     resetHand();
     wheelDelta = 0;
-    canvas.classList.remove("over-badge");
     viewport.scrollTo(0, 0);
     zoom = 1;
     syncHeader();
@@ -251,7 +242,6 @@
     $("fileChip").title = p.source.address || p.source.name;
     $("fileName").textContent = p.source.name;
     $("overall").value = p.overall || "";
-    selectTool(false);
     const isSlides = p.source.kind === "pptx";
     $("slideRail").hidden = !isSlides;
     $("workspace").classList.toggle("with-slides", isSlides);
@@ -441,7 +431,6 @@
     if (hit) markSelected(hit.id);
   };
   canvas.onpointermove = (e) => {
-    canvas.classList.toggle("over-badge", !!(gesture?.original || badgeAt(e)));
     if (!gesture || gesture.pointer !== e.pointerId) return;
     const p=pos(e),g=gesture;
     if(g.original)g.draft=moved(e,g)?draw.translate(g.original,p.x-g.start.x,p.y-g.start.y):g.original;
@@ -463,11 +452,7 @@
       focusMemo(g.original.id);
       paint();return;
     }
-    let region=regionBetween(g.start,p);
-    if (!region && !moved(e,g) && canvas.classList.contains("region-mode")) {
-      const x = draw.clamp(p.x - .11, 0, .78), y = draw.clamp(p.y - .13, 0, .74);
-      region = [{x,y}, {x:x+.22, y:y+.26}];
-    }
+    const region=regionBetween(g.start,p);
     if(!region&&moved(e,g)){paint();return;}
     if(s.annotations.length>=10000){notify("한 화면에 메모를 10,000개까지 추가할 수 있습니다.");paint();return;}
     const a=make(s,p,region);s.annotations.push(a);selected=a.id;dirty(true);renderNotes();paint();focusMemo(a.id);

@@ -341,7 +341,21 @@ test("문서 이동은 같은 출처의 HTTP(S) 주소로만 허용한다", () =
   }
 });
 
-test("승인한 HTML에서만 호환되는 차트 스크립트를 로컬로 대체하고 원본은 유지한다", async t => {
+test("UTF-8이 아닌 로컬 HTML은 자동 실행 없이 원본과 정적 미리보기를 유지한다", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"notthis-legacy-"));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const root = await fs.realpath(dir);
+  const bytes = Buffer.concat([Buffer.from([0xb0,0xa1]),Buffer.from("<script>document.title='ran'</script>")]);
+  await fs.writeFile(path.join(root,"legacy.htm"),bytes);
+  let active;
+  const response = await serve(root,{method:"GET",url:"af-local://preview/legacy.htm"},true,
+    (_file,_bytes,dynamic) => { active = dynamic; });
+  assert.equal(active,false);
+  assert.match(response.headers.get("Content-Security-Policy"),/script-src 'none'/);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+});
+
+test("동적 HTML에서 호환되는 차트 스크립트를 로컬로 대체하고 원본은 유지한다", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),"notthis-chart-"));
   t.after(() => fs.rm(dir,{recursive:true,force:true}));
   const root = await fs.realpath(dir);

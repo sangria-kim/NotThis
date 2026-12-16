@@ -28,7 +28,7 @@ const {
 } = require("./model");
 const { serve } = require("./local-html");
 const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
-const {hasScripts, waitForRender} = require("./preview-render");
+const {waitForRender} = require("./preview-render");
 const { readSlides } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
@@ -136,7 +136,6 @@ async function openHTML(file, address, remote = null) {
   closePreview();
   const root = remote ? null : await fs.realpath(path.dirname(file));
   const ses = session.fromPartition("af-html-" + randomUUID());
-  let dynamic = false;
   if (remote) {
     // A typed website gets an ephemeral, read-only preview. Never grant it local protocols.
     restrictSession(ses, (url, req) => {
@@ -146,8 +145,11 @@ async function openHTML(file, address, remote = null) {
     });
   } else {
     restrictSession(ses, url => url.startsWith("af-local://preview/") || url.startsWith("data:"));
-    ses.protocol.handle("af-local", (req) => serve(root, req, dynamic, (asset, bytes) => {
-      if (asset === file) current.originalHTML = bytes;
+    ses.protocol.handle("af-local", (req) => serve(root, req, current.dynamic, (asset, bytes, dynamic) => {
+      if (asset !== file || current.originalHTML) return;
+      current.originalHTML = bytes;
+      current.dynamic = dynamic;
+      if (!dynamic) warn("UTF-8이 아닌 파일 · 정적 미리보기");
     }));
   }
   const win = new BrowserWindow({
@@ -194,7 +196,7 @@ async function openHTML(file, address, remote = null) {
     if (renderIssue) win.webContents.send("preview-issue", renderIssue);
   });
   view.webContents.on("console-message", ({level, message}) => {
-    if (!dynamic || level !== "error") return;
+    if (!current.dynamic || level !== "error") return;
     if (/violates.*(?:script-src|connect-src)|Refused to (?:load the script|connect to)/i.test(message))
       warn("외부 스크립트·데이터 차단");
     else if (/Failed to load resource.*403/i.test(message)) warn("연결된 파일 확인 필요");
@@ -211,27 +213,7 @@ async function openHTML(file, address, remote = null) {
   const url = remote ? remote.href : "af-local://preview/" + encodeURIComponent(path.basename(file));
   const current = {
     win, view, file, address, remote, zoomIndex: HTML_ZOOM.indexOf(1), capturing: false,
-    get dynamic() { return dynamic; },
-    async enableLocalScripts() {
-      check(!remote, "웹 주소에서는 스크립트를 실행할 수 없습니다.");
-      if (dynamic) return true;
-      const wc = view.webContents;
-      try {
-        new TextDecoder("utf-8", { fatal: true }).decode(await readLimited(file, 64 * 1024 * 1024));
-      } catch {
-        throw new Error("동적 미리보기를 사용하려면 로컬 HTML을 UTF-8로 저장해 주세요.");
-      }
-      dynamic = true;
-      try {
-        await wc.loadURL(url);
-        if (win.isVisible()) await waitForRender(wc);
-        return true;
-      } catch (err) {
-        dynamic = false;
-        if (!wc.isDestroyed()) await wc.loadURL(url).catch(() => {});
-        throw err;
-      }
-    },
+    dynamic: !remote,
   };
   preview = current;
   win.once("closed", () => {
@@ -253,23 +235,6 @@ async function openHTML(file, address, remote = null) {
       clearTimeout(timeout);
     }
     if (preview !== current) throw new Error("미리보기 창이 닫혔습니다.");
-    if (!remote && await hasScripts(view.webContents)) {
-      const {response} = await dialog.showMessageBox(main, {
-        type:"question", title:"HTML 미리보기",
-        message:"이 HTML의 수치와 차트를 표시할까요?",
-        detail:path.basename(file) + "\n신뢰하는 파일인 경우에만 허용하세요. 문서와 같은 폴더 아래의 스크립트와 데이터를 읽습니다. 외부 연결은 차단됩니다.",
-        buttons:["수치와 차트 표시", "정적 화면만 보기"], defaultId:0, cancelId:1,
-      });
-      if (response === 0) {
-        try {
-          await current.enableLocalScripts();
-          await win.loadFile(path.join(renderer,"preview.html"), {query:{mode:"dynamic"}});
-        } catch {
-          if (win.isDestroyed()) throw new Error("미리보기 창이 닫혔습니다.");
-          warn("동적 표시 실패 · 정적 미리보기");
-        }
-      }
-    }
     win.show();
     view.webContents.focus();
     return { preview: true };
@@ -463,10 +428,6 @@ handle("open", async (input, typed) => {
 });
 handle("capture", captureHTML, true);
 handle("previewZoom", zoomHTML, true);
-handle("previewLocalScripts", async () => {
-  check(preview && !preview.capturing, "캡처가 끝날 때까지 기다려 주세요.");
-  return preview.enableLocalScripts();
-}, true);
 let saveParent=null, writing=false;
 handle("saveDefaults", async () => {
   check(!writing,"저장이 끝날 때까지 기다려 주세요.");
