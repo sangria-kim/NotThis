@@ -114,12 +114,15 @@ async function run() {
       await page.locator("#busy").waitFor({state:"hidden"});
     }
     let saveCount=0;
-    async function save(name="시험 "+(++saveCount), testInvalid=false) {
+    async function prepareSave(name) {
       await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},destination);
       await page.locator("#save").click();
       await page.locator("#saveDialog").waitFor({state:"visible"});
       await page.locator("#saveWhere").click();
-      await page.locator("#saveName").fill(testInvalid?"../bad":name);
+      await page.locator("#saveName").fill(name);
+    }
+    async function save(name="시험 "+(++saveCount), testInvalid=false) {
+      await prepareSave(testInvalid?"../bad":name);
       await page.locator("#saveName").press("Enter");
       if(testInvalid){
         await page.locator("#saveError").waitFor({state:"visible"});
@@ -131,7 +134,71 @@ async function run() {
       await page.locator("#saveDialog").waitFor({state:"hidden"});
       const dir=path.join(destination,name);
       const file=path.join(dir,"project.afreview");
-      return {dir,file,project:JSON.parse(await fs.readFile(file,"utf8"))};
+      const project=JSON.parse(await fs.readFile(file,"utf8"));
+      const screens=require("../renderer/feedback").exportScreens(project);
+      const expected=screens.map((s,i)=>project.source.kind==="pptx"
+        ? "feedback-slide-"+String(s.slide).padStart(2,"0")+".jpg" : "feedback-"+String(i+1).padStart(3,"0")+".jpg");
+      assert.deepEqual((await fs.readdir(dir)).filter(f=>f.endsWith(".jpg")).sort(),expected.slice().sort());
+      for (const [i,s] of screens.entries()) {
+        const layout=await page.evaluate(({project,id})=>{
+          const c=document.createElement("canvas").getContext("2d");
+          return window.feedbackJpg.layout(project,project.screens.find(s=>s.id===id),(text,font)=>{
+            c.font=font;return c.measureText(text).width;
+          });
+        },{project,id:s.id});
+        const jpgPath=path.join(dir,expected[i]),bytes=await fs.readFile(jpgPath);
+        require("../desktop/model").jpegData({data:"data:image/jpeg;base64,"+bytes.toString("base64"),width:layout.width,height:layout.height});
+        const pngPath=path.join(dir,project.source.kind==="pptx"?"slide-"+String(s.slide).padStart(2,"0")+".png":"screen-"+String(i+1).padStart(3,"0")+".png");
+        const pixels=await app.evaluate(({nativeImage},{jpgPath,pngPath,layout,screen})=>{
+          const jpg=nativeImage.createFromPath(jpgPath),png=nativeImage.createFromPath(pngPath);
+          const bitmap=jpg.toBitmap(),original=png.toBitmap(),{width,height}=jpg.getSize(),source=png.getSize();
+          let error=0,samples=0;
+          for(let y=0;y<source.height;y+=Math.max(1,Math.floor(source.height/20)))
+            for(let x=0;x<source.width;x+=Math.max(1,Math.floor(source.width/20))){
+              const a=(y*source.width+x)*4,b=((y+layout.original.y)*width+x+layout.original.x)*4;
+              if(original[a+3]!==0&&original[a+3]!==255)continue;
+              for(let channel=0;channel<3;channel++){
+                error+=Math.abs(bitmap[b+channel]-(original[a+3]===0?255:original[a+channel]));samples++;
+              }
+            }
+          const ink=layout.lines.filter(l=>l.text.trim()).map(line=>{
+            let count=0;
+            for(let y=line.y;y<line.y+line.height;y++)for(let x=line.x;x<Math.ceil(line.x+line.width);x++){
+              const off=(y*width+x)*4;
+              if(bitmap[off]+bitmap[off+1]+bitmap[off+2]<460)count++;
+            }
+            return {text:line.text,count};
+          });
+          const unmarked=nativeImage.createFromDataURL(screen.png).toBitmap();
+          const marks=screen.annotations.map(a=>{
+            const p=a.type==="pin"?a.point:a.points[0];
+            let matched=0;
+            for(let y=Math.max(0,Math.floor(p.y*source.height)-80);y<Math.min(source.height,p.y*source.height+80);y++)
+              for(let x=Math.max(0,Math.floor(p.x*source.width)-80);x<Math.min(source.width,p.x*source.width+80);x++){
+                const before=(y*source.width+x)*4,after=((y+layout.original.y)*width+x+layout.original.x)*4;
+                if(original[before+3]!==255)continue;
+                let change=0,difference=0;
+                for(let channel=0;channel<3;channel++){
+                  change+=Math.abs(original[before+channel]-(unmarked[before+3]===0?255:unmarked[before+channel]));
+                  difference+=Math.abs(original[before+channel]-bitmap[after+channel]);
+                }
+                if(change>100&&difference<100)matched++;
+              }
+            return {number:a.number,matched};
+          });
+          return {width,height,empty:jpg.isEmpty(),error:error/samples,ink,marks};
+        },{jpgPath,pngPath,layout,screen:s});
+        assert.equal(pixels.empty,false);
+        assert.deepEqual([pixels.width,pixels.height],[layout.width,layout.height]);
+        assert.ok(pixels.error<18,`원본·마크 JPEG 픽셀 오차: ${pixels.error}`);
+        for(const line of pixels.ink)assert.ok(line.count>0,`JPG에 그려지지 않은 행: ${line.text}`);
+        for(const mark of pixels.marks)assert.ok(mark.matched>5,`JPG에서 누락된 마크: #${mark.number}`);
+        if(process.env.AF_SHOTS){
+          await fs.mkdir(process.env.AF_SHOTS,{recursive:true});
+          await fs.copyFile(jpgPath,path.join(process.env.AF_SHOTS,name+"-"+expected[i]));
+        }
+      }
+      return {dir,file,project};
     }
     const button = (id) => page.locator("#" + id);
     async function drop(f) {
@@ -394,7 +461,12 @@ async function run() {
       await button("busy").waitFor({state:"hidden"});
       assert.equal(await pages.getByRole("button", {name:"슬라이드 2"}).getAttribute("aria-current"),"page");
       assert.notEqual(await can.evaluate((node) => node.toDataURL()),firstSlide);
-      console.log("PASS 실제 PowerPoint에서 2장 이미지 변환과 이동");
+      await click(.3,.25);
+      assert.match(await page.locator(".item.sel .coord").textContent(),/ · 핀$/);
+      await page.getByLabel("1번 메모",{exact:true}).fill("두 번째 페이지 검토");
+      const converted=await save("PowerPoint 실제 변환");
+      assert.deepEqual((await fs.readdir(converted.dir)).filter(f=>f.endsWith(".jpg")),["feedback-slide-02.jpg"]);
+      console.log("PASS 실제 PowerPoint에서 2장 변환 후 메모가 있는 2쪽만 JPG 저장");
     } else {
       assert.notEqual(process.env.AF_TEST_POWERPOINT, "1", "PowerPoint 동작 시험을 요청했지만 PPTX 열기에 실패했습니다.");
       assert.match(await button("toastText").textContent(),/Microsoft PowerPoint|사내 실행 정책/);
@@ -404,6 +476,8 @@ async function run() {
     assert.equal(await sha(pptx), pptxHash);
     await open(jpg);
     assert.equal(await button("fileName").textContent(),"sample.jpg");
+    const jpgInput=await save("JPG 원본");
+    assert.equal(await sha(path.join(jpgInput.dir,"original","sample.jpg")),before[1]);
     await page.getByLabel("URL 또는 파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
     await page.getByLabel("URL 또는 파일 경로",{exact:true}).press("Enter");
     await button("busy").waitFor({state:"hidden"});
@@ -662,6 +736,182 @@ async function run() {
     assert.equal(result.screens[0].annotations[0].target,"이전 저장본의 수정 대상");
     assert.equal(result.screens[1].annotations[0].memo,"두 번째 화면");
     assert.equal(result.activeId,"slide-2");
+    // Synthetic reopened projects cover PowerPoint export even without Windows/Office.
+    const rich=await page.evaluate(()=>{
+      const screens=[[1000,500],[320,1000],[400,2400],[16000,80]].map(([width,height],i)=>{
+        const c=document.createElement("canvas");c.width=width;c.height=height;
+        const ctx=c.getContext("2d");
+        ctx.fillStyle="#e2edd8";ctx.fillRect(16,16,width-32,height-32);
+        ctx.fillStyle="#137a52";ctx.fillRect(width-40,height-40,20,20);
+        const png=c.toDataURL();c.width=c.height=1;
+        return {id:"rich-"+i,label:"경로와 좌표를 제목에 넣지 않음",slide:i+1,width,height,png,annotations:[]};
+      });
+      screens[0].annotations=Array.from({length:20},(_,i)=>({id:"rich-note-"+i,type:"pin",number:i+1,
+        point:{x:i/19,y:i%2},memo:i===1?"":"한글 메모 "+(i+1)+"\n"+(i===19?"마지막메모끝":"줄바꿈 확인")}));
+      screens[0].annotations[0].target="수정대상시작"+"대상".repeat(100)+"수정대상끝";
+      screens[0].annotations[0].memo="메모시작\n\n"+"긴한글ABC".repeat(80)+"메모끝";
+      screens[2].annotations=[
+        {id:"rich-stroke",type:"stroke",number:98,memo:"자유선 전체 보존",points:[{x:0,y:0},{x:1,y:1}]},
+        {id:"rich-region",type:"region",number:99,memo:"모서리 영역",points:[{x:.7,y:.85},{x:1,y:1}]},
+        {id:"rich-pin",type:"pin",number:100,memo:"세 자리 번호",point:{x:1,y:0}},
+      ];
+      return {version:1,source:{kind:"pptx",name:"합성.pptx",address:"C:\\private\\source.pptx"},activeId:screens[0].id,
+        overall:"전체지시시작\n"+"한글전체지시".repeat(30)+"전체지시끝",screens};
+    });
+    const richPath=path.join(temp,"rich.afreview");
+    await fs.writeFile(richPath,JSON.stringify(rich));
+    await open(richPath);
+    const richSlides=await save("합성 PPTX 1과 3");
+    assert.deepEqual((await fs.readdir(richSlides.dir)).filter(f=>f.endsWith(".jpg")),["feedback-slide-01.jpg","feedback-slide-03.jpg"]);
+    assert.deepEqual(richSlides.project.screens[2].annotations,rich.screens[2].annotations);
+    assert.equal(richSlides.project.screens[0].annotations[0].target,rich.screens[0].annotations[0].target);
+    await open(richSlides.file);
+    await button("zoomIn").click();
+    await button("zoomIn").click();
+    await viewport.evaluate(el=>el.scrollTo(123,456));
+    await page.getByLabel("20번 메모").focus();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1100,800));
+    const viewChanged=await save("보기 변경");
+    for(const filename of ["feedback-slide-01.jpg","feedback-slide-03.jpg"])
+      assert.equal(await sha(path.join(viewChanged.dir,filename)),await sha(path.join(richSlides.dir,filename)),"확대·스크롤·선택·창 크기와 무관한 JPG");
+    rich.source={kind:"image",name:"합성 화면.png"};
+    await fs.writeFile(richPath,JSON.stringify(rich));
+    await open(richPath);
+    const allScreens=await save("가로 세로 긴 화면 투명 배경");
+    assert.equal((await fs.readdir(allScreens.dir)).filter(f=>f.endsWith(".jpg")).length,4);
+    console.log("PASS 실제 JPG 디코딩·원본 크기와 픽셀·모든 텍스트 행, 한글·긴 문자열·빈 메모·수정 대상·전체 지시, 모서리 마크·세 자리 번호, PPTX 1·3, 투명·가로·세로·긴 화면·아래 배치, 보기 상태 독립성");
+
+    const savedHash=await sha(path.join(allScreens.dir,"feedback-001.jpg"));
+    // Failure of a required PNG must still block the save and allow retry.
+    const clipboardBefore=await app.evaluate(()=>globalThis.testClipboard.writes);
+    const filesBefore=(await fs.readdir(destination)).sort();
+    await prepareSave("실패 후 재시도");
+    await page.evaluate(()=>{
+      const original=Image.prototype.decode;
+      Image.prototype.decode=async()=>{throw new Error("원본 디코딩 시험");};
+      window.restoreDecode=()=>{Image.prototype.decode=original;};
+    });
+    await button("saveConfirm").click();
+    await button("saveError").waitFor({state:"visible"});
+    assert.match(await button("saveError").textContent(),/화면 1.*원본 디코딩 시험/);
+    assert.equal(await button("saveConfirm").isEnabled(),true);
+    assert.deepEqual(await app.evaluate(()=>globalThis.testClipboard.writes),clipboardBefore);
+    assert.deepEqual((await fs.readdir(destination)).sort(),filesBefore);
+    await page.evaluate(()=>window.restoreDecode());
+    await button("saveConfirm").click();
+    await button("saveDialog").waitFor({state:"hidden"});
+    assert.equal(await sha(path.join(destination,"실패 후 재시도","feedback-001.jpg")),savedHash);
+    console.log("PASS 원본 실패 시 전체 취소·클립보드 보존·같은 대화상자 재시도");
+
+    // JPEG-only failures leave a complete editable bundle and a visible warning.
+    for(const failure of ["font","encode","mime","native","disk"]){
+      if(failure==="native"||failure==="disk"){
+        await app.evaluate(({nativeImage},failure)=>{
+          if(failure==="native"){
+            const original=nativeImage.createFromBuffer;
+            nativeImage.createFromBuffer=function(bytes,...args){
+              if(bytes[0]===255&&bytes[1]===216)return nativeImage.createEmpty();
+              return original.call(this,bytes,...args);
+            };
+            globalThis.restoreJpgFailure=()=>{nativeImage.createFromBuffer=original;};
+          }else{
+            const fs=process.getBuiltinModule("node:fs/promises"),original=fs.writeFile;
+            fs.writeFile=async function(file,...args){
+              if(String(file).endsWith(".jpg"))throw new Error("JPG 쓰기 시험");
+              return original.call(this,file,...args);
+            };
+            globalThis.restoreJpgFailure=()=>{fs.writeFile=original;};
+          }
+        },failure);
+      }else{
+        await page.evaluate(failure=>{
+          if(failure==="font"){
+            const original=window.feedbackJpg.ready;
+            window.feedbackJpg.ready=async()=>{throw new Error("JPG 글꼴 시험");};
+            window.restoreJpgFailure=()=>{window.feedbackJpg.ready=original;};
+          }else{
+            const original=HTMLCanvasElement.prototype.toDataURL;
+            HTMLCanvasElement.prototype.toDataURL=function(mime,...args){
+              if(mime==="image/jpeg")return failure==="encode"?"data:,":original.call(this,"image/png");
+              return original.call(this,mime,...args);
+            };
+            window.restoreJpgFailure=()=>{HTMLCanvasElement.prototype.toDataURL=original;};
+          }
+        },failure);
+      }
+      try{
+        const name="합성 제외 "+failure,dir=path.join(destination,name);
+        await prepareSave(name);
+        await button("saveConfirm").click();
+        await button("saveDialog").waitFor({state:"hidden"});
+        const warning=await button("toastText").textContent();
+        assert.match(warning,/기본 파일 저장 완료.*JPG 4장 제외.*화면 1/);
+        assert.match(warning,{font:/글꼴/,encode:/생성 실패/,mime:/생성 실패/,native:/검증 실패/,disk:/쓰기 실패/}[failure]);
+        assert.equal(await app.evaluate(()=>globalThis.testClipboard.writes.at(-1)),dir);
+        const required=(await fs.readdir(allScreens.dir)).filter(f=>!f.endsWith(".jpg")).sort();
+        assert.deepEqual((await fs.readdir(dir)).sort(),required);
+        for(const file of required)assert.equal(await sha(path.join(dir,file)),await sha(path.join(allScreens.dir,file)));
+        assert.equal(await sha(path.join(allScreens.dir,"feedback-001.jpg")),savedHash);
+        assert.equal(await page.getByLabel("1번 메모",{exact:true}).inputValue(),rich.screens[0].annotations[0].memo);
+      }finally{
+        if(failure==="native"||failure==="disk")await app.evaluate(()=>globalThis.restoreJpgFailure());
+        else await page.evaluate(()=>window.restoreJpgFailure());
+      }
+    }
+    console.log("PASS JPG 글꼴·인코딩·MIME·디코더·쓰기 실패 시 원본 묶음과 폴더 복사, 화면별 제외 안내");
+    const mixed=structuredClone(rich);
+    mixed.source={kind:"pptx",name:"긴 화면.pptx"};
+    // A long slide exceeds the composite height but fits the original PNG limit.
+    Object.assign(mixed.screens[2],await page.evaluate(()=>{
+      const c=document.createElement("canvas");
+      c.width=128;c.height=16300;
+      return {width:c.width,height:c.height,png:c.toDataURL()};
+    }));
+    const mixedPath=path.join(temp,"mixed.afreview");
+    await fs.writeFile(mixedPath,JSON.stringify(mixed));
+    await open(mixedPath);
+    await prepareSave("한 장만 제외");
+    await button("saveConfirm").click();
+    await button("saveDialog").waitFor({state:"hidden"});
+    const mixedDir=path.join(destination,"한 장만 제외");
+    assert.match(await button("toastText").textContent(),/JPG 1장 제외.*슬라이드 3 크기 초과/);
+    assert.equal(await app.evaluate(()=>globalThis.testClipboard.writes.at(-1)),mixedDir);
+    assert.deepEqual((await fs.readdir(mixedDir)).sort(),["feedback-slide-01.jpg","feedback.md","original-slide-01.png",
+      "original-slide-03.png","project.afreview","slide-01.png","slide-03.png"]);
+    assert.equal(await sha(path.join(mixedDir,"feedback-slide-01.jpg")),await sha(path.join(richSlides.dir,"feedback-slide-01.jpg")));
+    await open(path.join(mixedDir,"project.afreview"));
+    await button("next").click();
+    await button("busy").waitFor({state:"hidden"});
+    await button("next").click();
+    await button("busy").waitFor({state:"hidden"});
+    assert.equal(await page.getByLabel("100번 메모",{exact:true}).inputValue(),"세 자리 번호");
+    await open(allScreens.file);
+    console.log("PASS 합성 크기 초과 슬라이드만 JPG 제외·나머지 JPG와 이전 파일 보존·재열기");
+    await page.evaluate(()=>{
+      const original=window.feedbackJpg.ready;
+      window.feedbackJpg.ready=async()=>{
+        await new Promise(resolve=>{window.releaseJpgFont=resolve;});
+        await original();
+      };
+      window.restoreJpgReady=()=>{window.feedbackJpg.ready=original;};
+    });
+    await prepareSave("저장 스냅샷");
+    await button("saveConfirm").click();
+    await page.waitForFunction(()=>typeof window.releaseJpgFont==="function");
+    await page.evaluate(()=>{
+      const overall=document.getElementById("overall");
+      overall.value="저장 도중 수정한 내용";
+      overall.dispatchEvent(new Event("input",{bubbles:true}));
+      window.releaseJpgFont();
+      window.restoreJpgReady();
+    });
+    await button("saveDialog").waitFor({state:"hidden"});
+    const snapshotDir=path.join(destination,"저장 스냅샷");
+    assert.equal(JSON.parse(await fs.readFile(path.join(snapshotDir,"project.afreview"),"utf8")).overall,rich.overall);
+    assert.ok((await fs.readFile(path.join(snapshotDir,"feedback.md"),"utf8")).includes("전체지시끝"));
+    assert.equal(await sha(path.join(snapshotDir,"feedback-001.jpg")),savedHash);
+    assert.equal(await button("overall").inputValue(),"저장 도중 수정한 내용");
+    console.log("PASS 폰트 대기 중 편집해도 JPG·PNG·Markdown·프로젝트가 같은 저장 스냅샷을 사용");
     assert.deepEqual(pageErrors,[]);
     console.log("PASS 기존 다중 화면 저장본 유지");
   } finally {
