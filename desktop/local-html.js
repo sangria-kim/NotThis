@@ -1,5 +1,6 @@
 "use strict";
 const path = require("node:path");
+const { isUtf8 } = require("node:buffer");
 const fs = require("node:fs/promises");
 const { readLimited } = require("./model");
 const {localizeCharts, chartBytes} = require("./offline-charts");
@@ -33,9 +34,7 @@ const previewGuard = Buffer.from("<script>(()=>{for(const k of ['RTCPeerConnecti
   "'WebTransport','WebSocket','Worker','SharedWorker','BroadcastChannel','PresentationRequest']){" +
   "Object.defineProperty(globalThis,k,{value:undefined,configurable:false,writable:false});}})();</script>");
 function guardedHtml(bytes) {
-  // Encoding must not prevent the leading guard from being parsed as markup.
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM:true }).decode(bytes);
-  bytes = Buffer.from(localizeCharts(text));
+  bytes = Buffer.from(localizeCharts(bytes.toString("utf8")));
   const prefix = /^(?:\xef\xbb\xbf)?[ \r\n\t]*(?:<!doctype[^>]*>)?/i.exec(bytes.subarray(0, 1024).toString("latin1"))[0];
   return Buffer.concat([bytes.subarray(0, prefix.length), previewGuard, bytes.subarray(prefix.length)]);
 }
@@ -80,7 +79,11 @@ async function serve(root, request, dynamic = false, onRead) {
     const asset = await resolveAsset(root, request.url, dynamic);
     if (asset) {
       const bytes = await readLimited(asset.file, 64 * 1024 * 1024);
-      if (asset.mime === "text/html") onRead?.(asset.file, bytes);
+      if (asset.mime === "text/html") {
+        // The guard must be parsed before any document script. Keep legacy encodings static.
+        dynamic = dynamic && isUtf8(bytes);
+        onRead?.(asset.file, bytes, dynamic);
+      }
       const html = dynamic && asset.mime === "text/html";
       return new Response(html ? guardedHtml(bytes) : bytes, {
         headers: {

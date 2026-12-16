@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld("af", {
   open: (path, typed) => invoke("open", path, typed),
   capture: (scope) => invoke("capture", scope),
   previewZoom: (direction) => invoke("previewZoom", direction),
-  previewLocalScripts: () => invoke("previewLocalScripts"),
   pathForFile: (file) => webUtils.getPathForFile(file),
   saveDefaults: () => invoke("saveDefaults"),
   chooseSaveFolder: () => invoke("chooseSaveFolder"),

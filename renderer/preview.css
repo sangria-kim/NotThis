@@ -20,7 +20,6 @@ body {
   gap: 6px;
 }
 .actions { gap: 8px; }
-#localScripts { color: var(--ink); background: var(--pale); }
 #scriptStatus.warning { color: var(--error); }
 #scriptStatus { color: var(--muted); font-size: 11px; }
 @media (max-width: 690px) { body { padding-inline: 8px; font-size: 12px; } button { padding-inline: 5px; } }
