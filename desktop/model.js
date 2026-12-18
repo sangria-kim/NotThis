@@ -92,7 +92,7 @@ function validate(project, decode) {
       );
       slides.add(s.slide);
     }
-    if (src.kind === "html")
+    if (src.kind === "html" || src.kind === "html-slides")
       check(
         s.capture &&
           [s.capture.x, s.capture.y].every(Number.isFinite) &&

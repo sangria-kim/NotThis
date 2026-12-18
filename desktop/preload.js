@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld("af", {
   choose: () => invoke("choose"),
   open: (path, typed) => invoke("open", path, typed),
   capture: (scope) => invoke("capture", scope),
+  cancelSlides: () => invoke("cancel-slides"),
+  onSlideProgress: (fn) => ipcRenderer.on("slide-progress", (_e, count, total) => fn(count, total)),
   previewZoom: (direction) => invoke("previewZoom", direction),
   pathForFile: (file) => webUtils.getPathForFile(file),
   saveDefaults: () => invoke("saveDefaults"),

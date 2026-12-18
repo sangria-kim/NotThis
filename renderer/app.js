@@ -17,6 +17,8 @@
     toastTimer = null;
   let spaceHeld = false, pan = null, wheelDelta = 0;
   const screen = () => project?.screens.find((s) => s.id === project.activeId);
+  const maxZoom = 5;
+  const slideTypes = {pptx:"PowerPoint", "slide-images":"이미지", "html-slides":"HTML"};
   function notify(msg, duration = 4500) {
     clearTimeout(toastTimer);
     $("toastText").textContent = msg;
@@ -32,7 +34,7 @@
   function syncHeader() {
     $("save").disabled = !project;
     $("zoomOut").disabled = !project || zoom <= 0.5;
-    $("zoomIn").disabled = !project || zoom >= 3;
+    $("zoomIn").disabled = !project || zoom >= maxZoom;
     $("zoomVal").value = Math.round(zoom * 100) + "%";
   }
   syncHeader();
@@ -85,7 +87,7 @@
   }
   new ResizeObserver(layout).observe(viewport);
   function setZoom(next, x, y) {
-    const bounded = draw.clamp(next, 0.5, 3);
+    const bounded = draw.clamp(next, 0.5, maxZoom);
     if (zoom === bounded || !image) return;
     const before = canvas.getBoundingClientRect();
     const u = draw.clamp((x - before.left) / before.width, 0, 1);
@@ -213,7 +215,7 @@
     $("next").disabled = index === count - 1;
     $("pageIndicator").value = (index + 1) + " / " + count;
     $("sideTitle").textContent = count > 1 || s.slide ? "피드백 · " + (s.slide || index + 1) + "페이지" : "피드백";
-    const sourceType = project.source.kind === "slide-images" ? "이미지" : "PowerPoint";
+    const sourceType = slideTypes[project.source.kind];
     const meta = window.feedback.isSlideDeck(project.source.kind) ? sourceType + " · " + count + "장" : s.width + " × " + s.height;
     $("fileMeta").textContent = project.source.address ? meta + " · " + project.source.address : meta;
     for (const page of $("slidePages").children) {
@@ -253,7 +255,8 @@
     $("fileName").textContent = p.source.name;
     $("overall").value = p.overall || "";
     const isSlides = window.feedback.isSlideDeck(p.source.kind);
-    $("slideRail").setAttribute("aria-label", p.source.kind === "slide-images" ? "슬라이드 이미지" : "PowerPoint 슬라이드");
+    if (isSlides) $("slideRail").setAttribute("aria-label", p.source.kind === "slide-images"
+      ? "슬라이드 이미지" : slideTypes[p.source.kind] + " 슬라이드");
     $("slideRail").hidden = !isSlides;
     $("workspace").classList.toggle("with-slides", isSlides);
     $("slideCount").textContent = p.screens.length + "장";

@@ -323,6 +323,21 @@ test("이미지 묶음의 저장본에는 유효하고 고유한 슬라이드 �
   assert.deepEqual(require("../renderer/feedback").exportScreens(p), [p.screens[0]]);
 });
 
+test("HTML 슬라이드 저장본은 캡처 크기와 슬라이드 번호를 함께 검증한다", async () => {
+  const p = await project();
+  p.source = {kind:"html-slides", name:"발표.html"};
+  const [first] = p.screens;
+  first.slide = 1;
+  assert.throws(() => validate(p), /HTML 캡처/);
+  first.capture = {x:0, y:0, width:640, height:400};
+  const second = {...first, id:"second", annotations:[]};
+  p.screens.push(second);
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  second.slide = 2;
+  assert.equal(validate(p),p);
+  assert.deepEqual(require("../renderer/feedback").exportScreens(p),[first]);
+});
+
 test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "af-path-test-"));
   t.after(() => fs.rm(temp, { recursive:true, force:true }));

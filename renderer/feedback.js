@@ -9,7 +9,7 @@
     const end = a.points[1];
     return xy + " · " + percent(end.x - start.x) + "×" + percent(end.y - start.y);
   }
-  const isSlideDeck = kind => kind === "pptx" || kind === "slide-images";
+  const isSlideDeck = kind => kind === "pptx" || kind === "slide-images" || kind === "html-slides";
   function exportScreens(project) {
     return project.screens.filter(s => s.annotations.length || !isSlideDeck(project.source.kind));
   }

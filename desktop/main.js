@@ -29,6 +29,7 @@ const {
 const { serve } = require("./local-html");
 const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
 const {waitForRender} = require("./preview-render");
+const {captureSlides} = require("./html-slides");
 const { readSlides, readSlideImages } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
@@ -243,7 +244,7 @@ async function openHTML(file, address, remote = null) {
     throw err;
   }
 }
-const HTML_ZOOM = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const HTML_ZOOM = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 function zoomHTML(direction) {
   check(preview && !preview.capturing, "캡처가 끝날 때까지 기다려 주세요.");
   check([-1, 0, 1].includes(direction), "배율 변경 요청이 올바르지 않습니다.");
@@ -254,7 +255,7 @@ function zoomHTML(direction) {
   preview.zoomIndex = index;
   return HTML_ZOOM[index];
 }
-async function captureFullPage(wc, pixelRatio) {
+async function captureFullPage(wc, pixelRatio, bounds) {
   const cdp = wc.debugger;
   check(!cdp.isAttached(), "다른 캡처가 끝난 뒤 다시 시도해 주세요.");
   cdp.attach("1.3");
@@ -263,6 +264,9 @@ async function captureFullPage(wc, pixelRatio) {
     check(rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
       && rect.width > 0 && rect.height > 0, "전체 화면 크기를 확인할 수 없습니다.");
     const capture = { x: rect.x, y: rect.y, width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+    // A carousel often parks the other slides outside the clipped viewport.
+    if (bounds?.clipX) { capture.x = bounds.x; capture.width = bounds.width; }
+    if (bounds?.clipY) { capture.y = bounds.y; capture.height = bounds.height; }
     const { width, height } = capture;
     check(width <= 100000 && height <= 100000, "페이지가 너무 큽니다. 현재 화면 캡처를 이용해 주세요.");
     // Keep large pages within the same pixel budget as other saved snapshots.
@@ -276,38 +280,61 @@ async function captureFullPage(wc, pixelRatio) {
     if (!wc.isDestroyed() && cdp.isAttached()) cdp.detach();
   }
 }
+function previewBounds() {
+  const styles = [document.documentElement, document.body].filter(Boolean).map(el => getComputedStyle(el));
+  const clipped = axis => styles.some(style => ["hidden","clip"].includes(style[axis]));
+  return {x:scrollX, y:scrollY, width:innerWidth, height:innerHeight, pixelRatio:devicePixelRatio,
+    clipX:clipped("overflowX"), clipY:clipped("overflowY")};
+}
+async function htmlSnapshot(wc, full, slide) {
+  const bounds = await wc.executeJavaScriptInIsolatedWorld(1001, [{code:"(" + previewBounds + ")()"}]);
+  let bytes, capture;
+  if (full) {
+    try {
+      ({ bytes, capture } = await captureFullPage(wc, bounds.pixelRatio, slide ? bounds : null));
+    } catch (err) {
+      if (/[가-힣]/.test(err.message)) throw err;
+      throw new Error("전체 화면을 캡처할 수 없습니다. 현재 화면 캡처를 이용해 주세요.");
+    }
+  } else {
+    const snap = await wc.capturePage();
+    check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
+    bytes = snap.toPNG();
+    const {x,y,width,height} = bounds;
+    capture = {x,y,width,height};
+  }
+  const screen = screenFor(bytes, slide ? "슬라이드 " + slide : full ? "전체 화면" : "현재 화면");
+  screen.capture = capture;
+  if (slide) screen.slide = slide;
+  return screen;
+}
 async function captureHTML(scope) {
   const current = preview;
   check(current, "HTML 미리보기를 먼저 열어 주세요.");
-  check(["visible", "full"].includes(scope), "캡처 범위가 올바르지 않습니다.");
+  check(["visible", "full", "slides"].includes(scope), "캡처 범위가 올바르지 않습니다.");
   check(!current.capturing, "캡처가 끝날 때까지 기다려 주세요.");
   current.capturing = true;
+  current.cancelled = false;
   const { view, file, win } = current;
   const wc = view.webContents;
   try {
-    if (current.dynamic) await waitForRender(wc, scope === "full");
-    const { pixelRatio, ...visible } = await wc.executeJavaScriptInIsolatedWorld(1001, [{
-      code: "({x:window.scrollX,y:window.scrollY,width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio})",
-    }]);
-    let bytes, capture;
-    const full = scope === "full";
-    if (full) {
-      try {
-        ({ bytes, capture } = await captureFullPage(wc, pixelRatio));
-      } catch (err) {
-        if (/[가-힣]/.test(err.message)) throw err;
-        throw new Error("전체 화면을 캡처할 수 없습니다. 현재 화면 캡처를 이용해 주세요.");
-      }
+    let screens;
+    if (scope === "slides") {
+      check(!current.remote && current.dynamic && current.originalHTML, "로컬 UTF-8 HTML에서만 슬라이드를 가져올 수 있습니다.");
+      screens = await captureSlides(wc, {
+        snapshot: number => htmlSnapshot(wc, true, number),
+        originalSize: current.originalHTML.length,
+        progress: (count, total) => win.webContents.send("slide-progress", count, total),
+        cancelled: () => current.cancelled || preview !== current || win.isDestroyed(),
+      });
+      if (!screens || current.cancelled) return false;
     } else {
-      const snap = await wc.capturePage();
-      check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
-      bytes = snap.toPNG();
-      capture = visible;
+      const full = scope === "full";
+      if (current.dynamic) await waitForRender(wc, full);
+      screens = [await htmlSnapshot(wc, full)];
     }
     check(preview === current && !win.isDestroyed(), "미리보기 창이 닫혔습니다.");
-    const screen = screenFor(bytes, full ? "전체 화면" : "현재 화면");
-    screen.capture = capture;
-    const project = newProject(file, "html", [screen]);
+    const project = newProject(file, scope === "slides" ? "html-slides" : "html", screens);
     if (current.address) project.source.address = current.address;
     check(current.remote || current.originalHTML, "원본 HTML을 읽지 못했습니다.");
     const result = current.remote ? {project}
@@ -435,6 +462,9 @@ handle("open", async (input, typed) => {
   return openImage(bytes, name);
 });
 handle("capture", captureHTML, true);
+handle("cancel-slides", () => {
+  if (preview?.capturing) preview.cancelled = true;
+}, true);
 handle("previewZoom", zoomHTML, true);
 let saveParent=null, writing=false;
 handle("saveDefaults", async () => {

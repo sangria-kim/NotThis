@@ -141,7 +141,7 @@ async function run() {
       const file=path.join(dir,"project.afreview");
       const project=JSON.parse(await fs.readFile(file,"utf8"));
       const screens=require("../renderer/feedback").exportScreens(project);
-      const slides=["pptx","slide-images"].includes(project.source.kind);
+      const slides=["pptx","slide-images","html-slides"].includes(project.source.kind);
       const expected=screens.map((s,i)=>slides
         ? "feedback-slide-"+String(s.slide).padStart(2,"0")+".jpg" : "feedback-"+String(i+1).padStart(3,"0")+".jpg");
       assert.deepEqual((await fs.readdir(dir)).filter(f=>f.endsWith(".jpg")).sort(),expected.slice().sort());
@@ -485,6 +485,15 @@ async function run() {
     assert.equal(await button("fileName").textContent(),"sample.jpg");
     const jpgInput=await save("JPG 원본");
     assert.equal(await sha(path.join(jpgInput.dir,"original","sample.jpg")),before[1]);
+    await button("viewport").evaluate(el => {
+      for (let i=0; i<11; i++) el.dispatchEvent(new WheelEvent("wheel", {ctrlKey:true,deltaY:-160,cancelable:true}));
+    });
+    assert.equal(await zoom.textContent(),"500%");
+    assert.ok(await button("zoomIn").isDisabled());
+    await button("zoomOut").click();
+    assert.equal(await zoom.textContent(),"490%");
+    await button("zoomIn").click();
+    assert.equal(await zoom.textContent(),"500%");
     const slideNames = ["슬라이드1.PNG", "슬라이드2.jpeg", "슬라이드10.png"];
     const [one, two, ten] = slideNames.map(name => path.join(dir, name));
     await fs.copyFile(input, one);
@@ -589,6 +598,13 @@ async function run() {
         await popup.getByRole("button", {name:"확대",exact:true}).click();
         await popup.getByRole("button", {name:"확대",exact:true}).click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "110%");
+        for (let i=0; i<10; i++) await popup.locator("#zoomIn").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "500%");
+        assert.ok(await popup.locator("#zoomIn").isDisabled());
+        assert.equal(await popup.locator("#zoomValue").textContent(), "500%");
+        const factor = await app.evaluate(({webContents}) =>
+          webContents.getAllWebContents().find(w=>w.getURL().startsWith("af-local:")).getZoomFactor());
+        assert.equal(Math.round(factor * 100),500);
         await popup.locator("#zoomReset").click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
         await popup.getByRole("button", {name:"확대",exact:true}).click();
@@ -674,6 +690,9 @@ async function run() {
       document.body.dataset.remote,document.body.dataset.features];})()`);
     assert.deepEqual(metrics,["137","ok","blocked","undefined,undefined,undefined,undefined"]);
     assert.equal(requests, 0);
+    const noDeck = await dynamicPopup.evaluate(() => window.af.capture("slides"));
+    assert.equal(noDeck.ok,false);
+    assert.match(noDeck.error,/이동 버튼/);
     await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
     await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.htm");
     console.log("PASS 로컬 JS·JSON 수치 자동 표시, 외부 요청·Node·IPC·소켓 차단");
@@ -728,6 +747,73 @@ async function run() {
     assert.equal(requests, 0);
     console.log("PASS 확인 없이 CSV 수치와 차트 자동 표시, 스크롤 아래 늦게 나타나는 수치의 전체 캡처");
 
+    const deckFile = path.join(dir,"발표 자료.html");
+    await fs.writeFile(deckFile, `<!doctype html><meta charset="utf-8"><style>
+      body { margin:0 } .slide {display:none;height:100vh} .active {display:block}
+      nav {position:fixed;bottom:5px}</style>
+      <section class="slide" style="background:#ff0000">1</section>
+      <section class="slide" style="background:#00ff00">2</section>
+      <section class="slide" style="background:#0000ff">3</section>
+      <nav><button onclick="go(-1)">‹ 이전</button><button onclick="go(1)">다음 ›</button></nav>
+      <script>let i=1; function go(n){i=(i+n+3)%3;
+        document.querySelectorAll('.slide').forEach((s,j)=>s.classList.toggle('active',i===j))} go(0);</script>`);
+    async function previewDeck(file) {
+      const opened = app.waitForEvent("window",p=>p!==page);
+      await open(file);
+      const win = await opened;
+      await win.locator("#captureSlides").click();
+      return win;
+    }
+    const deckPopup = await previewDeck(deckFile);
+    await deckPopup.waitForEvent("close",{timeout:25000});
+    const htmlRail = page.getByRole("navigation", {name:"HTML 슬라이드"});
+    await htmlRail.waitFor();
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2","3"]);
+    await checkSlideKey("ArrowDown", 2);
+    await click(.5,.5);
+    await page.getByLabel("1번 메모").fill("HTML 두 번째 장");
+    const htmlDeck = await save("HTML 슬라이드");
+    assert.equal(htmlDeck.project.source.kind, "html-slides");
+    assert.equal(await sha(path.join(htmlDeck.dir,"original",path.basename(deckFile))),await sha(deckFile));
+    assert.deepEqual((await fs.readdir(htmlDeck.dir)).filter(f=>f.endsWith(".jpg")),["feedback-slide-02.jpg"]);
+    const pixels = await app.evaluate(({nativeImage}, screens) => screens.map(s => {
+      const img=nativeImage.createFromDataURL(s.png);
+      return [...img.toBitmap().subarray(0,3)].reverse().map(n=>n>128?1:0);
+    }),htmlDeck.project.screens);
+    assert.deepEqual(pixels,[[1,0,0],[0,1,0],[0,0,1]]);
+    await open(htmlDeck.file);
+    assert.equal(await page.getByLabel("1번 메모").inputValue(),"HTML 두 번째 장");
+    await checkSlideKey("ArrowDown", 3);
+    console.log("PASS 500% 확대, HTML 중간 페이지에서 첫 장으로 이동, 모든 장의 색상·메모·원본·저장본 검증");
+    const numbered = path.join(dir,"페이지 번호.htm");
+    await fs.writeFile(numbered, `<!doctype html><meta charset="utf-8">
+      <form><button onclick="document.body.textContent='wrong'">다음</button></form>
+      <h1 id="visible">시작</h1>
+      <nav><button onclick="show(1)">1</button><button onclick="show(2)">2</button></nav>
+      <script>function show(i){setTimeout(()=>document.querySelector('h1').textContent='페이지 '+i,200)}</script>`);
+    const numberedPopup = await previewDeck(numbered);
+    await numberedPopup.locator("#captureSlides").click();
+    await numberedPopup.getByRole("button",{name:"슬라이드로 열기"}).waitFor();
+    assert.equal(await button("fileName").textContent(), "발표 자료.html");
+    await numberedPopup.locator("#captureSlides").click();
+    await numberedPopup.waitForEvent("close",{timeout:20000});
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "페이지 번호.htm");
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2"]);
+    await checkSlideKey("ArrowDown", 2);
+    const loop = path.join(dir,"순환.html");
+    await fs.writeFile(loop, `<!doctype html><meta charset="utf-8">
+      <style>body{margin:0;overflow:hidden}main{width:200vw;height:100vh;background:linear-gradient(90deg,red 50%,blue 50%)}
+      .blue main{transform:translateX(-100vw)}button{position:fixed;bottom:10px}</style>
+      <main></main><button aria-label="Next slide" onclick="document.body.classList.toggle('blue')">→</button>`);
+    const loopPopup = await previewDeck(loop);
+    await loopPopup.waitForEvent("close",{timeout:20000});
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "순환.html");
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2"]);
+    const widths = await htmlRail.locator("img").evaluateAll(imgs=>imgs.map(img=>img.naturalWidth));
+    assert.equal(widths[0],widths[1]);
+    assert.ok(widths[0] > 0 && widths[0] <= 1000);
+    console.log("PASS HTML 슬라이드 취소·재시도, 번호 버튼, 페이지 수 없는 순환 문서 중복 방지");
+
     const webWindow = app.waitForEvent("window", p => p !== page);
     await pathBox.fill(host + "/review");
     await page.locator(".btn-go").click();
@@ -735,6 +821,8 @@ async function run() {
     await web.waitForLoadState();
     await button("busy").waitFor({state:"hidden"});
     assert.equal(await web.locator("#scriptStatus").textContent(),"웹 미리보기 · 스크립트 차단");
+    assert.ok(await web.locator("#captureSlides").isHidden());
+    assert.equal(await web.evaluate(async () => (await window.af.capture("slides")).ok),false);
     await web.locator("#capture").click();
     await page.waitForFunction(() => document.getElementById("fileName").textContent === "127.0.0.1");
     assert.equal(requests,1,"Web previews must not execute page scripts.");
