@@ -1,5 +1,6 @@
 "use strict";
 (() => {
+  const { isSlideDeck } = typeof module !== "undefined" ? require("./feedback") : window.feedback;
   const MAX_SIDE = 16384, MAX_AREA = 32_000_000;
   const MARGIN = 32, PANEL = 640, PADDING = 24, BODY_Y = 112;
   const FAMILY = '"Pretendard Variable", "Segoe UI", sans-serif';
@@ -25,7 +26,7 @@
     }
   }
   function pageTitle(project, screen) {
-    return project.source.kind === "pptx" ? `슬라이드 ${screen.slide}`
+    return isSlideDeck(project.source.kind) ? `슬라이드 ${screen.slide}`
       : `화면 ${project.screens.findIndex(s => s.id === screen.id) + 1} / ${project.screens.length}`;
   }
   function panelLayout(project, screen, width, measure) {

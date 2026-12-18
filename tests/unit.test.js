@@ -14,7 +14,7 @@ const {
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
-const { slideFiles } = require("../desktop/slides");
+const { slideFiles, readSlideImages } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
 const jpegFixture = require("node:fs").readFileSync(path.join(fixtures, "sample.jpg"));
 const feedbackJpg = { data: "data:image/jpeg;base64," + jpegFixture.toString("base64"), ...jpegSize(jpegFixture) };
@@ -254,6 +254,37 @@ test("PowerPoint 변환 이미지 목록은 순번과 전체 매수 일치가 �
 });
 
 
+test("슬라이드 이미지의 원래 번호를 보존하고 일반 파일은 숫자순으로 정렬한다", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "af-images-"));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const files = ["Slide10.JPG", "슬라이드 02.png", "Slide-2.jpeg", "자료10.png", "자료2.png"]
+    .map(name => path.join(dir, name));
+  for (const file of files) await fs.writeFile(file, "sample");
+  const [ten, two, sameNumber, a, b] = files;
+  const make = (bytes, label) => ({label, png:bytes.toString()});
+  const result = await readSlideImages([ten, two], make);
+  assert.deepEqual(result.map(s => [s.label, s.slide]), [["슬라이드 02.png",2], ["Slide10.JPG",10]]);
+  const ordinary = await readSlideImages([a,b], make);
+  assert.deepEqual(ordinary.map(s => [s.label, s.slide]), [["자료2.png",1], ["자료10.png",2]]);
+  assert.deepEqual((await readSlideImages([two,sameNumber], make)).map(s => s.slide), [1,2]);
+  await assert.rejects(readSlideImages([a,a], make), /같은 이미지/);
+  await assert.rejects(readSlideImages([a,"https://example.org/1.png"], make), /파일 경로/);
+  await assert.rejects(readSlideImages(Array(501).fill(a), make), /500장/);
+  await assert.rejects(readSlideImages([a,b], () => ({png:{length:MAX_BYTES / 2}})), /200MB/);
+});
+
+test("이미지 묶음의 저장본에는 유효하고 고유한 슬라이드 번호가 필요하다", async () => {
+  const p = await project();
+  p.source.kind = "slide-images";
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  p.screens[0].slide = 2;
+  p.screens.push({...p.screens[0], id:"copy", annotations:[]});
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  p.screens[1].slide = 10;
+  assert.equal(validate(p), p);
+  assert.deepEqual(require("../renderer/feedback").exportScreens(p), [p.screens[0]]);
+});
+
 test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "af-path-test-"));
   t.after(() => fs.rm(temp, { recursive:true, force:true }));
@@ -437,6 +468,8 @@ test("가로·세로·긴 화면과 많은 메모, 아래 대체 배치, 페이�
   assert.equal(composite.layout(p,p.screens[1],measure).title,"화면 2 / 2");
   p.source.kind="pptx";s.slide=3;
   assert.equal(composite.layout(p,s,measure).title,"슬라이드 3");
+  p.source.kind="slide-images";s.slide=10;
+  assert.equal(composite.layout(p,s,measure).title,"슬라이드 10");
 });
 
 test("JPG는 실제 JPEG 구조·정규 base64·치수·크기 한계를 검증한다", () => {

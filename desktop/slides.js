@@ -5,7 +5,7 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
-const { check, readLimited } = require("./model");
+const { check, readLimited, resolveInputPath, MAX_BYTES } = require("./model");
 const messages = {
   EXTERNAL:
     "외부 연결 또는 포함된 개체가 있는 PPTX입니다. 연결과 개체를 제거한 사본을 열어 주세요.",
@@ -49,7 +49,7 @@ async function readSlides(bytes, makeScreen) {
         err.killed
           ? "슬라이드 읽기 시간이 초과되었습니다. PowerPoint의 대화 상자를 확인해 주세요."
           : messages[String(err.stdout).trim()] ||
-            "슬라이드를 열 수 없습니다. 파일을 PowerPoint에서 확인하거나 사내 실행 정책을 확인해 주세요.",
+            "PowerPoint에서 파일과 사내 실행 정책을 확인해 주세요. 이미지 내보내기가 허용되면 슬라이드를 PNG나 JPG로 저장한 뒤 여러 장을 함께 열 수 있습니다.",
       );
     }
     const files = slideFiles(await fs.readdir(dir), result.stdout);
@@ -77,4 +77,41 @@ function slideFiles(entries, message) {
   "일부 슬라이드 이미지를 읽지 못했습니다. 원본을 확인해 주세요.");
   return files;
 }
-module.exports = { readSlides, slideFiles };
+
+async function readSlideImages(inputs, makeScreen) {
+  check(inputs.length >= 2 && inputs.length <= 500, "이미지는 한 번에 2~500장까지 함께 열 수 있습니다.");
+  const files = [];
+  const seen = new Set();
+  for (const input of inputs) {
+    const file = await resolveInputPath(input);
+    const name = path.basename(file).normalize("NFC");
+    check(/\.(png|jpe?g)$/i.test(name), "여러 파일을 열 때는 PNG·JPG·JPEG 이미지만 선택해 주세요.");
+    check(!seen.has(file), "같은 이미지가 여러 번 선택되었습니다.");
+    seen.add(file);
+    const match = /^(?:슬라이드|slide)[ _-]*(\d{1,6})\.(?:png|jpe?g)$/i.exec(name);
+    files.push({ file, name, number: match ? Number(match[1]) : 0 });
+  }
+  // Preserve gaps in a PowerPoint export only when every page number is unambiguous.
+  const numbers = new Set(files.map(f => f.number));
+  const numbered = !numbers.has(0) && numbers.size === files.length;
+  const collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
+  files.sort((a, b) => numbered ? a.number - b.number : collator.compare(a.name, b.name));
+
+  const screens = [];
+  let total = 0;
+  for (const { file, name, number } of files) {
+    let screen;
+    try {
+      screen = makeScreen(await readLimited(file), name);
+    } catch (error) {
+      if (error.code) throw error;
+      throw new Error(name + " · " + error.message);
+    }
+    total += screen.png.length;
+    check(total < MAX_BYTES, "프로젝트 용량이 200MB를 초과했습니다. 이미지를 나누어 열어 주세요.");
+    screen.slide = numbered ? number : screens.length + 1;
+    screens.push(screen);
+  }
+  return screens;
+}
+module.exports = { readSlides, slideFiles, readSlideImages };

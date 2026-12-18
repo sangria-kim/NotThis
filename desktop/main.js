@@ -29,7 +29,7 @@ const {
 const { serve } = require("./local-html");
 const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
 const {waitForRender} = require("./preview-render");
-const { readSlides } = require("./slides");
+const { readSlides, readSlideImages } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
 const { ID, windowIconPng, updateStartMenuLink } = require("./windows-shell");
@@ -350,10 +350,11 @@ async function defaultFolder(which) {
   return stat?.isDirectory() ? loc : docs;
 }
 handle("choose", async () => {
-  const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters,defaultPath:await defaultFolder("samples")});
-  return res.canceled?null:res.filePaths[0];
+  const res=await dialog.showOpenDialog(main,{properties:["openFile","multiSelections"],filters,defaultPath:await defaultFolder("samples")});
+  if (res.canceled || !res.filePaths.length) return null;
+  return res.filePaths.length === 1 ? res.filePaths[0] : res.filePaths;
 });
-function openImage(bytes, name) {
+function imageScreen(bytes, name) {
   const png = path.extname(name).toLowerCase() === ".png";
   check(
     png
@@ -364,7 +365,10 @@ function openImage(bytes, name) {
   if (png && bytes.length >= 24)
     size(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
   if (!png) jpegSize(bytes);
-  return withOriginal({project:newProject(name, "image", [screenFor(bytes, name)])}, name, bytes);
+  return screenFor(bytes, name);
+}
+function openImage(bytes, name) {
+  return withOriginal({project:newProject(name, "image", [imageScreen(bytes, name)])}, name, bytes);
 }
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();
@@ -384,6 +388,10 @@ async function openWebImage(remote) {
   return openImage(Buffer.concat(chunks), name);
 }
 handle("open", async (input, typed) => {
+  if (Array.isArray(input)) {
+    const screens = await readSlideImages(input, imageScreen);
+    return {project:newProject("슬라이드 이미지", "slide-images", screens)};
+  }
   const address = typed === true ? input : undefined;
   const remote = parseWebAddress(address);
   if (remote) {

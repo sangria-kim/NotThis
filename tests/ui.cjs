@@ -109,7 +109,12 @@ async function run() {
     },nativeClipboard);
     let destination=temp;
     async function open(file) {
-      await app.evaluate(({dialog}, f) => {dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
+      await app.evaluate(({dialog}, f) => {
+        dialog.showOpenDialog = async (_, options) => {
+          if (Array.isArray(f) && !options.properties.includes("multiSelections")) throw new Error("다중 선택 불가");
+          return { canceled:false, filePaths:Array.isArray(f) ? f : [f] };
+        };
+      },file);
       await page.locator("#choose").click();
       await page.locator("#busy").waitFor({state:"hidden"});
     }
@@ -136,7 +141,8 @@ async function run() {
       const file=path.join(dir,"project.afreview");
       const project=JSON.parse(await fs.readFile(file,"utf8"));
       const screens=require("../renderer/feedback").exportScreens(project);
-      const expected=screens.map((s,i)=>project.source.kind==="pptx"
+      const slides=["pptx","slide-images"].includes(project.source.kind);
+      const expected=screens.map((s,i)=>slides
         ? "feedback-slide-"+String(s.slide).padStart(2,"0")+".jpg" : "feedback-"+String(i+1).padStart(3,"0")+".jpg");
       assert.deepEqual((await fs.readdir(dir)).filter(f=>f.endsWith(".jpg")).sort(),expected.slice().sort());
       for (const [i,s] of screens.entries()) {
@@ -148,7 +154,7 @@ async function run() {
         },{project,id:s.id});
         const jpgPath=path.join(dir,expected[i]),bytes=await fs.readFile(jpgPath);
         require("../desktop/model").jpegData({data:"data:image/jpeg;base64,"+bytes.toString("base64"),width:layout.width,height:layout.height});
-        const pngPath=path.join(dir,project.source.kind==="pptx"?"slide-"+String(s.slide).padStart(2,"0")+".png":"screen-"+String(i+1).padStart(3,"0")+".png");
+        const pngPath=path.join(dir,slides?"slide-"+String(s.slide).padStart(2,"0")+".png":"screen-"+String(i+1).padStart(3,"0")+".png");
         const pixels=await app.evaluate(({nativeImage},{jpgPath,pngPath,layout,screen})=>{
           const jpg=nativeImage.createFromPath(jpgPath),png=nativeImage.createFromPath(pngPath);
           const bitmap=jpg.toBitmap(),original=png.toBitmap(),{width,height}=jpg.getSize(),source=png.getSize();
@@ -205,6 +211,7 @@ async function run() {
       const inputElem = await page.evaluateHandle(() => {
         const el = document.createElement("input");
         el.type = "file";
+        el.multiple = true;
         document.body.append(el);
         return el;
       });
@@ -478,6 +485,40 @@ async function run() {
     assert.equal(await button("fileName").textContent(),"sample.jpg");
     const jpgInput=await save("JPG 원본");
     assert.equal(await sha(path.join(jpgInput.dir,"original","sample.jpg")),before[1]);
+    const slideNames = ["슬라이드1.PNG", "슬라이드2.jpeg", "슬라이드10.png"];
+    const [one, two, ten] = slideNames.map(name => path.join(dir, name));
+    await fs.copyFile(input, one);
+    await fs.copyFile(jpg, two);
+    await fs.copyFile(input, ten);
+    await open([ten, one, two]);
+    const rail = page.getByRole("navigation", {name:"슬라이드 이미지"});
+    assert.deepEqual(await rail.locator(".page-title").allTextContents(), slideNames);
+    await rail.getByRole("button", {name:slideNames[2]}).click();
+    await button("busy").waitFor({state:"hidden"});
+    assert.equal(await button("sideTitle").textContent(), "피드백 · 10페이지");
+    await click(.5,.5);
+    const note = page.getByLabel("1번 메모", {exact:true});
+    await note.fill("열 번째 슬라이드 검토");
+    await drop([one, html]);
+    assert.match(await button("toastText").textContent(), /이미지만/);
+    const broken = path.join(dir, "슬라이드11.png");
+    await fs.writeFile(broken, "bad image");
+    await open([one, broken]);
+    assert.match(await button("toastText").textContent(), /슬라이드11\.png.*이미지 형식/);
+    assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    const deck = await save("슬라이드 이미지");
+    assert.equal(deck.project.source.kind, "slide-images");
+    assert.deepEqual(deck.project.screens.map(s => s.slide), [1,2,10]);
+    assert.deepEqual((await fs.readdir(deck.dir)).sort(), ["feedback-slide-10.jpg", "feedback.md",
+      "original-slide-10.png", "project.afreview", "slide-10.png"]);
+    assert.match(await fs.readFile(path.join(deck.dir,"feedback.md"), "utf8"), /10페이지 · 슬라이드10/);
+    await drop([ten, two]);
+    assert.deepEqual(await rail.locator(".page-no").allTextContents(), ["2","10"]);
+    for (const file of [one, two, ten]) await fs.rename(file, file + ".moved");
+    await open(deck.file);
+    assert.deepEqual(await rail.locator(".page-title").allTextContents(), slideNames);
+    assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    console.log("PASS 슬라이드 이미지 다중 선택·드롭, 번호 유지, 실패 시 메모 보존, 선택 페이지 저장·재열기");
     await page.getByLabel("URL 또는 파일 경로",{exact:true}).fill('"'+path.join(dir,"sample.md")+'"');
     await page.getByLabel("URL 또는 파일 경로",{exact:true}).press("Enter");
     await button("busy").waitFor({state:"hidden"});
