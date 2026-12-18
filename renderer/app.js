@@ -138,11 +138,20 @@
     endPan();
     syncHand();
   }
-  window.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
+  window.addEventListener("keydown", async (e) => {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
       || e.defaultPrevented || $("saveDialog").open || mode !== "edit" || waiting || !image || gesture
       || (e.target instanceof Element && (e.target.isContentEditable ||
-        e.target.closest("input,textarea,select,button,a,[role=button]")))) return;
+        e.target.closest("input,textarea,select")))) return;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      if ($("slideRail").hidden || project.screens.length < 2 || spaceHeld || pan) return;
+      e.preventDefault();
+      const fromRail = $("slidePages").contains(e.target);
+      await stepPage(e.key === "ArrowUp" ? -1 : 1);
+      if (fromRail) $("slidePages").querySelector(".active")?.focus({preventScroll:true});
+      return;
+    }
+    if (e.code !== "Space" || (e.target instanceof Element && e.target.closest("button,a,[role=button]"))) return;
     e.preventDefault();
     spaceHeld = true;
     syncHand();
@@ -317,7 +326,7 @@
   }
   function stepPage(delta) {
     const index = project.screens.indexOf(screen());
-    selectScreen(project.screens[index + delta]?.id);
+    return selectScreen(project.screens[index + delta]?.id);
   }
   $("prev").onclick = () => stepPage(-1);
   $("next").onclick = () => stepPage(1);
