@@ -14,7 +14,7 @@ const {
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
-const { slideFiles } = require("../desktop/slides");
+const { slideFiles, readSlideImages, readSlides } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
 const jpegFixture = require("node:fs").readFileSync(path.join(fixtures, "sample.jpg"));
 const feedbackJpg = { data: "data:image/jpeg;base64," + jpegFixture.toString("base64"), ...jpegSize(jpegFixture) };
@@ -244,8 +244,46 @@ test("작업 표시줄 아이콘 PNG와 시작 메뉴 바로가기 갱신 범위
 });
 
 
+test("PowerPoint는 원본 경로를 전달하고 임시 이미지와 실패한 변환 결과를 정리한다", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "af-source-"));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const file = path.join(root, "기획 [최종] & 100%.PPTX");
+  const bytes = await fs.readFile(path.join(fixtures, "sample.pptx"));
+  await fs.writeFile(file, bytes);
+  let temp;
+  async function convert(source, dir) {
+    assert.equal(source, file);
+    assert.deepEqual(await fs.readdir(dir), []);
+    temp = dir;
+    await fs.copyFile(path.join(fixtures,"sample.png"), path.join(dir,"slide-0001.png"));
+    return "OK 1";
+  }
+  const make = (data,label) => ({label, length:data.length});
+  const [screen] = await readSlides(file, make, convert);
+  assert.equal(screen.slide, 1);
+  assert.equal(screen.label, "슬라이드 1");
+  assert.ok(screen.length > 0);
+  await assert.rejects(fs.stat(temp), {code:"ENOENT"});
+  for (const [code, msg] of [["OPEN_FAILED",/열람 권한/],["VIEW_FAILED",/제한된 보기/],
+    ["EXPORT_FAILED",/내보내기 권한/],["UNSAVED",/저장하지 않은/],["EXTERNAL",/외부 연결/]]) {
+    await assert.rejects(readSlides(file, make, async (source,dir) => {
+      await convert(source,dir);
+      throw Object.assign(new Error("private"), {stdout:code + "\r\n"});
+    }), msg);
+    await assert.rejects(fs.stat(temp), {code:"ENOENT"});
+  }
+  assert.deepEqual(await fs.readFile(file), bytes);
+  await assert.rejects(readSlides("https://example.com/a.pptx", make, convert), /로컬/);
+  await assert.rejects(readSlides(file + ".pptm", make, convert), /로컬/);
+  const legacy = path.join(root, "외부.ppt");
+  await fs.writeFile(legacy, "legacy");
+  await assert.rejects(readSlides(legacy, make, async () => {
+    throw Object.assign(new Error("timeout"), {killed:true});
+  }), /시간이 초과/);
+});
+
 test("PowerPoint 변환 이미지 목록은 순번과 전체 매수 일치가 필요하다", () => {
-  assert.deepEqual(slideFiles(["source.pptx", "slide-0002.png", "slide-0001.png"], "OK 2"), ["slide-0001.png", "slide-0002.png"]);
+  assert.deepEqual(slideFiles(["slide-0002.png", "slide-0001.png"], "OK 2"), ["slide-0001.png", "slide-0002.png"]);
   for (const [entries, result] of [
     [["slide-0002.png"], "OK 1"],
     [["slide-0001.png"], "OK 2"],
@@ -253,6 +291,37 @@ test("PowerPoint 변환 이미지 목록은 순번과 전체 매수 일치가 �
   ]) assert.throws(() => slideFiles(entries, result), /일부 슬라이드/);
 });
 
+
+test("슬라이드 이미지의 원래 번호를 보존하고 일반 파일은 숫자순으로 정렬한다", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "af-images-"));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const files = ["Slide10.JPG", "슬라이드 02.png", "Slide-2.jpeg", "자료10.png", "자료2.png"]
+    .map(name => path.join(dir, name));
+  for (const file of files) await fs.writeFile(file, "sample");
+  const [ten, two, sameNumber, a, b] = files;
+  const make = (bytes, label) => ({label, png:bytes.toString()});
+  const result = await readSlideImages([ten, two], make);
+  assert.deepEqual(result.map(s => [s.label, s.slide]), [["슬라이드 02.png",2], ["Slide10.JPG",10]]);
+  const ordinary = await readSlideImages([a,b], make);
+  assert.deepEqual(ordinary.map(s => [s.label, s.slide]), [["자료2.png",1], ["자료10.png",2]]);
+  assert.deepEqual((await readSlideImages([two,sameNumber], make)).map(s => s.slide), [1,2]);
+  await assert.rejects(readSlideImages([a,a], make), /같은 이미지/);
+  await assert.rejects(readSlideImages([a,"https://example.org/1.png"], make), /파일 경로/);
+  await assert.rejects(readSlideImages(Array(501).fill(a), make), /500장/);
+  await assert.rejects(readSlideImages([a,b], () => ({png:{length:MAX_BYTES / 2}})), /200MB/);
+});
+
+test("이미지 묶음의 저장본에는 유효하고 고유한 슬라이드 번호가 필요하다", async () => {
+  const p = await project();
+  p.source.kind = "slide-images";
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  p.screens[0].slide = 2;
+  p.screens.push({...p.screens[0], id:"copy", annotations:[]});
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  p.screens[1].slide = 10;
+  assert.equal(validate(p), p);
+  assert.deepEqual(require("../renderer/feedback").exportScreens(p), [p.screens[0]]);
+});
 
 test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "af-path-test-"));
@@ -437,6 +506,8 @@ test("가로·세로·긴 화면과 많은 메모, 아래 대체 배치, 페이�
   assert.equal(composite.layout(p,p.screens[1],measure).title,"화면 2 / 2");
   p.source.kind="pptx";s.slide=3;
   assert.equal(composite.layout(p,s,measure).title,"슬라이드 3");
+  p.source.kind="slide-images";s.slide=10;
+  assert.equal(composite.layout(p,s,measure).title,"슬라이드 10");
 });
 
 test("JPG는 실제 JPEG 구조·정규 base64·치수·크기 한계를 검증한다", () => {

@@ -3,7 +3,7 @@ const fs=require("node:fs/promises");
 const path=require("node:path");
 const {randomUUID}=require("node:crypto");
 const {check,validate,pngData,jpegData,MAX_BYTES,localPath}=require("./model");
-const {coordinates,exportScreens}=require("../renderer/feedback");
+const {coordinates,exportScreens,isSlideDeck}=require("../renderer/feedback");
 const escape=(text)=>text.replace(/[\u0000-\u001f\u007f]/g," ").replace(/[\\\x60*_{}\[\]<>()#+\-.!|~&]/g,"\\$&");
 function bundleName(value) {
   check(typeof value==="string", "저장 이름을 입력해 주세요.");
@@ -130,7 +130,7 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
       check(bytes<=MAX_BYTES,"저장본 용량이 200MB를 초과했습니다.");
       if(decode){decode(png,s.width,s.height);decode(original,s.width,s.height);}
       const suffix=String(i+1).padStart(3,"0")+".png";
-      const slide = project.source.kind === "pptx" ? String(s.slide).padStart(2,"0") : null;
+      const slide = isSlideDeck(project.source.kind) ? String(s.slide).padStart(2,"0") : null;
       const f = slide ? "slide-"+slide+".png" : "screen-"+suffix;
       const originalFile = slide ? "original-slide-"+slide+".png" : "original-"+suffix;
       await fs.writeFile(path.join(temp,originalFile),original,{flag:"wx"});

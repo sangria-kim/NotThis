@@ -9,10 +9,11 @@
     const end = a.points[1];
     return xy + " · " + percent(end.x - start.x) + "×" + percent(end.y - start.y);
   }
+  const isSlideDeck = kind => kind === "pptx" || kind === "slide-images";
   function exportScreens(project) {
-    return project.screens.filter(s => s.annotations.length || project.source.kind !== "pptx");
+    return project.screens.filter(s => s.annotations.length || !isSlideDeck(project.source.kind));
   }
-  const feedback = { coordinates, exportScreens };
+  const feedback = { coordinates, exportScreens, isSlideDeck };
   if (typeof module !== "undefined") module.exports = feedback;
   else window.feedback = feedback;
 })();

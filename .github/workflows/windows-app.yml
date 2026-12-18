@@ -23,6 +23,9 @@ jobs:
           node-version: '24'
       - run: npm install --no-package-lock
       - run: npm test
+      - name: Test PowerPoint read-only import with an Office test double
+        shell: powershell
+        run: ./tests/powerpoint.ps1
       - name: Test Windows executable with the NotThis icon
         shell: pwsh
         run: |

@@ -29,7 +29,7 @@ const {
 const { serve } = require("./local-html");
 const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
 const {waitForRender} = require("./preview-render");
-const { readSlides } = require("./slides");
+const { readSlides, readSlideImages } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
 const { ID, windowIconPng, updateStartMenuLink } = require("./windows-shell");
@@ -65,11 +65,11 @@ const prefs = {
   webviewTag: false,
 };
 const filters = [
-  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","afreview"] },
+  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","ppt","afreview"] },
   { name:"이미지", extensions:["png","jpg","jpeg"] },
   { name:"HTML", extensions:["html","htm"] },
   { name:"Markdown", extensions:["md"] },
-  { name:"PowerPoint", extensions:["pptx"] },
+  { name:"PowerPoint", extensions:["pptx","ppt"] },
   { name:"저장본", extensions:["afreview"] },
 ];
 function lockContents(wc, allowRedirect) {
@@ -350,10 +350,11 @@ async function defaultFolder(which) {
   return stat?.isDirectory() ? loc : docs;
 }
 handle("choose", async () => {
-  const res=await dialog.showOpenDialog(main,{properties:["openFile"],filters,defaultPath:await defaultFolder("samples")});
-  return res.canceled?null:res.filePaths[0];
+  const res=await dialog.showOpenDialog(main,{properties:["openFile","multiSelections"],filters,defaultPath:await defaultFolder("samples")});
+  if (res.canceled || !res.filePaths.length) return null;
+  return res.filePaths.length === 1 ? res.filePaths[0] : res.filePaths;
 });
-function openImage(bytes, name) {
+function imageScreen(bytes, name) {
   const png = path.extname(name).toLowerCase() === ".png";
   check(
     png
@@ -364,7 +365,10 @@ function openImage(bytes, name) {
   if (png && bytes.length >= 24)
     size(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
   if (!png) jpegSize(bytes);
-  return withOriginal({project:newProject(name, "image", [screenFor(bytes, name)])}, name, bytes);
+  return screenFor(bytes, name);
+}
+function openImage(bytes, name) {
+  return withOriginal({project:newProject(name, "image", [imageScreen(bytes, name)])}, name, bytes);
 }
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();
@@ -384,6 +388,10 @@ async function openWebImage(remote) {
   return openImage(Buffer.concat(chunks), name);
 }
 handle("open", async (input, typed) => {
+  if (Array.isArray(input)) {
+    const screens = await readSlideImages(input, imageScreen);
+    return {project:newProject("슬라이드 이미지", "slide-images", screens)};
+  }
   const address = typed === true ? input : undefined;
   const remote = parseWebAddress(address);
   if (remote) {
@@ -399,16 +407,16 @@ handle("open", async (input, typed) => {
   const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
-  check(ext !== ".ppt", "기존 .ppt는 PowerPoint에서 .pptx로 저장한 뒤 열어 주세요.");
+  if (ext === ".pptx" || ext === ".ppt")
+    return {project:newProject(file, "pptx", await readSlides(file, screenFor))};
   check(
-    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".pptx", ".afreview"].includes(
+    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".afreview"].includes(
       ext,
     ),
-    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PPTX 또는 저장본을 열어 주세요.",
+    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PowerPoint 또는 저장본을 열어 주세요.",
   );
   if (ext === ".html" || ext === ".htm") return openHTML(file, address);
   const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
-  if (ext === ".pptx") return {project:newProject(file, "pptx", await readSlides(bytes, screenFor))};
   if(ext === ".md"){
     let text;
     try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }

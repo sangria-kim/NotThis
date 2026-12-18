@@ -204,7 +204,8 @@
     $("next").disabled = index === count - 1;
     $("pageIndicator").value = (index + 1) + " / " + count;
     $("sideTitle").textContent = count > 1 || s.slide ? "피드백 · " + (s.slide || index + 1) + "페이지" : "피드백";
-    const meta = s.slide ? "PowerPoint · " + count + "장" : s.width + " × " + s.height;
+    const sourceType = project.source.kind === "slide-images" ? "이미지" : "PowerPoint";
+    const meta = window.feedback.isSlideDeck(project.source.kind) ? sourceType + " · " + count + "장" : s.width + " × " + s.height;
     $("fileMeta").textContent = project.source.address ? meta + " · " + project.source.address : meta;
     for (const page of $("slidePages").children) {
       const active = page.dataset.screenId === s.id;
@@ -242,7 +243,8 @@
     $("fileChip").title = p.source.address || p.source.name;
     $("fileName").textContent = p.source.name;
     $("overall").value = p.overall || "";
-    const isSlides = p.source.kind === "pptx";
+    const isSlides = window.feedback.isSlideDeck(p.source.kind);
+    $("slideRail").setAttribute("aria-label", p.source.kind === "slide-images" ? "슬라이드 이미지" : "PowerPoint 슬라이드");
     $("slideRail").hidden = !isSlides;
     $("workspace").classList.toggle("with-slides", isSlides);
     $("slideCount").textContent = p.screens.length + "장";
@@ -250,6 +252,7 @@
       const page = $("pageTemplate").content.firstElementChild.cloneNode(true);
       page.dataset.screenId = s.id;
       page.setAttribute("aria-label", s.label);
+      page.title = s.label;
       page.querySelector("img").src = s.png;
       page.querySelector(".page-no").textContent = s.slide;
       page.querySelector(".page-title").textContent = s.label;
@@ -268,6 +271,8 @@
       !window.confirm("저장하지 않은 변경 사항이 있습니다. 다른 파일을 열까요?")
     )
       return;
+    if (typeof file === "string" && !/^https?:/i.test(file) && /\.pptx?"?$/i.test(file))
+      $("busyText").textContent = "PowerPoint에서 여는 중… 로그인이나 권한 확인 창이 뜨면 확인해 주세요.";
     await accept(await value(af.open(file, typed)), typed ? file : null);
   }
   $("choose").onclick = () => action("파일 여는 중…", async () => open(await value(af.choose())));
@@ -291,17 +296,12 @@
   document.addEventListener("drop", (e) => {
     e.preventDefault();
     $("drop").classList.remove("over");
-    const files = [...e.dataTransfer.files];
-    if (files.length !== 1) {
-      notify("파일을 한 번에 하나만 놓아 주세요.");
-      return;
-    }
-    const name = af.pathForFile(files[0]);
-    if (!name) {
+    const paths = Array.from(e.dataTransfer.files, file => af.pathForFile(file));
+    if (!paths.length || paths.some(path => !path)) {
       notify("로컬 파일을 선택해 주세요.");
       return;
     }
-    action("파일 여는 중…", () => open(name));
+    action("파일 여는 중…", () => open(paths.length === 1 ? paths[0] : paths));
   });
   af.onCapture((r) => action("화면 준비 중…", () => accept(r)));
   function selectScreen(id) {
@@ -520,7 +520,7 @@
           draw.paint(out,source,s.annotations);
           output.push(exportImage(s,out,out.toDataURL("image/png")));
         } catch(error) {
-          const label=snapshot.source.kind==="pptx"?"슬라이드 "+s.slide:"화면 "+(snapshot.screens.indexOf(s)+1);
+          const label=window.feedback.isSlideDeck(snapshot.source.kind)?"슬라이드 "+s.slide:"화면 "+(snapshot.screens.indexOf(s)+1);
           throw new Error(label+": "+error.message);
         } finally {
           out.width=out.height=1;

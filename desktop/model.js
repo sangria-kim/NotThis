@@ -2,6 +2,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { fileURLToPath } = require("node:url");
+const { isSlideDeck } = require("../renderer/feedback");
 
 const MAX_AREA = 32_000_000;
 const MAX_BYTES = 200 * 1024 * 1024;
@@ -59,7 +60,7 @@ function validate(project, decode) {
   check(
     src &&
       string(src.name, 1024) &&
-      ["image", "html", "markdown", "pptx"].includes(src.kind) &&
+      (["image", "html", "markdown"].includes(src.kind) || isSlideDeck(src.kind)) &&
       (src.address === undefined || (string(src.address, 32767) && !/[\r\n\0]/.test(src.address))) &&
       (src.originalPath === undefined || string(src.originalPath, 32767)),
     "원본 정보가 올바르지 않습니다.",
@@ -84,7 +85,7 @@ function validate(project, decode) {
     check(s && string(s.label, 1024), "화면 이름을 확인해 주세요.");
     addId(s.id);
     size(s.width, s.height);
-    if (src.kind === "pptx") {
+    if (isSlideDeck(src.kind)) {
       check(
         Number.isSafeInteger(s.slide) && s.slide > 0 && !slides.has(s.slide),
         "슬라이드 번호가 올바르지 않습니다.",

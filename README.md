@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.21/NotThis-1.0.1-rc.21-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
+  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.22/NotThis-1.0.1-rc.22-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
   <br>
-  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.21">1.0.1-rc.21 시험판</a>　·　.exe</sub>
+  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.22">1.0.1-rc.22 시험판</a>　·　.exe</sub>
 </p>
 
 <p align="center">
@@ -78,11 +78,30 @@ AI에 수정 작업을 맡길 때는 아래 세 파일을 사용하세요.
 </details>
 
 <details>
-<summary>프로젝트 다시 열기와 PowerPoint 저장 규칙</summary>
+<summary>프로젝트 다시 열기와 슬라이드 저장 규칙</summary>
 
 - **다시 편집**하려면 `project.afreview`를 여세요. 원본 파일을 다시 읽지 않고 저장된 화면과 메모를 불러옵니다.
-- 로컬 이미지·HTML·Markdown 또는 이미지 URL을 직접 연 경우 `original/`에도 원본 파일을 복사합니다. HTML에서 불러온 별도의 리소스는 복사하지 않습니다.
-- **PowerPoint**는 왼쪽 썸네일이나 이전·다음 버튼으로 페이지를 바꿉니다. 번호는 페이지마다 1번부터 시작합니다. 메모를 남긴 페이지만 `original-slide-03.png`, `slide-03.png`, `feedback-slide-03.jpg`처럼 실제 페이지 번호로 내보냅니다.
+- 로컬 이미지 한 장·HTML·Markdown 또는 이미지 URL을 직접 연 경우 `original/`에도 원본 파일을 복사합니다. HTML에서 불러온 별도의 리소스는 복사하지 않습니다.
+- **PowerPoint와 여러 장의 이미지**는 왼쪽 썸네일이나 이전·다음 버튼으로 페이지를 바꿉니다. 메모 번호는 페이지마다 1번부터 시작합니다. 메모를 남긴 페이지만 `original-slide-03.png`, `slide-03.png`, `feedback-slide-03.jpg`처럼 페이지 번호로 내보냅니다.
+- **`project.afreview`에는 메모가 없는 페이지까지 모두 포함됩니다.** 일부 페이지만 공유하려면 해당 페이지의 피드백 JPG를 선택하세요.
+
+</details>
+
+<details>
+<summary>PowerPoint 원본으로 검토하기</summary>
+
+1. Windows에서 로컬 디스크에 있는 **PPTX 또는 PPT 파일 하나**를 창에 놓거나 **파일 열기**로 선택하세요. PowerPoint에서 로그인이나 권한 확인을 요청하면 해당 창에서 진행하세요.
+2. 앱은 원본을 복사하거나 수정하지 않습니다. 이미 열어 둔 문서는 저장된 상태에서만 가져오며 사용자의 창을 닫지 않습니다.
+3. PowerPoint가 슬라이드를 임시 이미지로 내보내면 앱에서 불러온 뒤 임시 폴더를 삭제합니다. 저장한 프로젝트에는 모든 슬라이드 이미지가 포함되므로 사내에서 허용된 문서만 사용하세요.
+
+</details>
+
+<details>
+<summary>PowerPoint에서 내보낸 슬라이드 이미지 여러 장 열기</summary>
+
+1. 사내 정책상 이미지 저장과 검토가 허용되는 경우, PowerPoint에서 **다른 이름으로 저장**을 선택하고 PNG 또는 JPEG 형식으로 **모든 슬라이드**를 저장하세요.
+2. **이거 아니야**에서 **파일 열기**를 눌러 이미지를 여러 장 선택하거나 한꺼번에 창으로 끌어오세요.
+3. 파일명이 모두 `슬라이드2.PNG`, `Slide10.JPG`처럼 고유한 슬라이드 번호를 담고 있으면 일부만 골라도 2쪽과 10쪽으로 표시합니다. 그 밖의 파일은 이름 속 숫자를 고려해 정렬하고 1쪽부터 번호를 매깁니다.
 
 </details>
 
@@ -90,11 +109,11 @@ AI에 수정 작업을 맡길 때는 아래 세 파일을 사용하세요.
 
 | 형식 | 사용 조건 |
 | --- | --- |
-| PNG · JPG · JPEG | 한 장씩 열 수 있습니다. 긴 변은 최대 16,384px, 전체는 3,200만 픽셀까지 지원합니다. |
+| PNG · JPG · JPEG | 한 장 또는 최대 500장을 함께 열 수 있습니다. 장당 긴 변은 최대 16,384px, 전체는 3,200만 픽셀입니다. 프로젝트 용량은 최대 200MB입니다. |
 | HTML · HTM | 로컬 파일을 열면 수치와 차트를 자동으로 표시합니다. 스크립트가 실행되므로 신뢰하는 파일만 여세요. |
 | HTTP(S) 링크 | 한글·퍼센트 인코딩 주소와 같은 사이트의 단축 링크를 지원합니다. PNG·JPG·JPEG 주소는 원본 해상도로 엽니다. |
 | Markdown | UTF-8 문서를 화면으로 표시합니다. 링크와 HTML 코드는 실행하지 않습니다. |
-| PowerPoint | Windows용 Microsoft PowerPoint가 필요합니다. `.pptx`를 읽기 전용으로 열어 슬라이드별로 변환합니다. |
+| PowerPoint | Windows용 Microsoft PowerPoint가 필요합니다. PPTX는 읽기 전용으로 열고, 구형 PPT와 내부 구조를 확인하기 어려운 문서는 제한된 보기로 엽니다. |
 | AFREVIEW | 버전 1 프로젝트를 다시 열어 편집할 수 있습니다. |
 
 <details>
@@ -113,7 +132,9 @@ jsDelivr, unpkg, cdnjs를 참조하는 일반적인 Chart.js 4 및 ECharts 5 스
 
 웹 미리보기는 브라우저 로그인 상태를 공유하지 않습니다. 스크립트와 다른 출처의 요청을 차단하므로 로그인이나 외부 SSO가 필요한 페이지는 열리지 않을 수 있습니다.
 
-암호, 매크로, 외부 연결, 삽입된 활성 개체가 있는 PowerPoint 파일은 지원하지 않습니다. 구형 `.ppt`는 PowerPoint에서 `.pptx`로 저장한 뒤 열어 주세요. PDF와 Word는 직접 열 수 없습니다.
+PowerPoint에서 열람할 수 있어도 사내 정책이 앱 연동이나 슬라이드 이미지 내보내기를 제한하면 가져올 수 없습니다. 제한된 보기에서 원본이 열리지 않으면 PowerPoint에서 직접 연 뒤 같은 파일을 앱에 다시 넣어 보세요. 매크로, 외부 데이터 연결, 삽입된 활성 개체를 감지하면 가져오기를 중단합니다.
+
+PDF와 Word는 직접 열 수 없습니다.
 
 </details>
 
