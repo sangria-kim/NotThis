@@ -65,11 +65,11 @@ const prefs = {
   webviewTag: false,
 };
 const filters = [
-  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","afreview"] },
+  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","ppt","afreview"] },
   { name:"이미지", extensions:["png","jpg","jpeg"] },
   { name:"HTML", extensions:["html","htm"] },
   { name:"Markdown", extensions:["md"] },
-  { name:"PowerPoint", extensions:["pptx"] },
+  { name:"PowerPoint", extensions:["pptx","ppt"] },
   { name:"저장본", extensions:["afreview"] },
 ];
 function lockContents(wc, allowRedirect) {
@@ -407,16 +407,16 @@ handle("open", async (input, typed) => {
   const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
-  check(ext !== ".ppt", "기존 .ppt는 PowerPoint에서 .pptx로 저장한 뒤 열어 주세요.");
+  if (ext === ".pptx" || ext === ".ppt")
+    return {project:newProject(file, "pptx", await readSlides(file, screenFor))};
   check(
-    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".pptx", ".afreview"].includes(
+    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".afreview"].includes(
       ext,
     ),
-    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PPTX 또는 저장본을 열어 주세요.",
+    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PowerPoint 또는 저장본을 열어 주세요.",
   );
   if (ext === ".html" || ext === ".htm") return openHTML(file, address);
   const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
-  if (ext === ".pptx") return {project:newProject(file, "pptx", await readSlides(bytes, screenFor))};
   if(ext === ".md"){
     let text;
     try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }

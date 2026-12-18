@@ -14,7 +14,7 @@ const {
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
-const { slideFiles, readSlideImages } = require("../desktop/slides");
+const { slideFiles, readSlideImages, readSlides } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
 const jpegFixture = require("node:fs").readFileSync(path.join(fixtures, "sample.jpg"));
 const feedbackJpg = { data: "data:image/jpeg;base64," + jpegFixture.toString("base64"), ...jpegSize(jpegFixture) };
@@ -244,8 +244,46 @@ test("작업 표시줄 아이콘 PNG와 시작 메뉴 바로가기 갱신 범위
 });
 
 
+test("PowerPoint는 원본 경로를 전달하고 임시 이미지와 실패한 변환 결과를 정리한다", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "af-source-"));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const file = path.join(root, "기획 [최종] & 100%.PPTX");
+  const bytes = await fs.readFile(path.join(fixtures, "sample.pptx"));
+  await fs.writeFile(file, bytes);
+  let temp;
+  async function convert(source, dir) {
+    assert.equal(source, file);
+    assert.deepEqual(await fs.readdir(dir), []);
+    temp = dir;
+    await fs.copyFile(path.join(fixtures,"sample.png"), path.join(dir,"slide-0001.png"));
+    return "OK 1";
+  }
+  const make = (data,label) => ({label, length:data.length});
+  const [screen] = await readSlides(file, make, convert);
+  assert.equal(screen.slide, 1);
+  assert.equal(screen.label, "슬라이드 1");
+  assert.ok(screen.length > 0);
+  await assert.rejects(fs.stat(temp), {code:"ENOENT"});
+  for (const [code, msg] of [["OPEN_FAILED",/열람 권한/],["VIEW_FAILED",/제한된 보기/],
+    ["EXPORT_FAILED",/내보내기 권한/],["UNSAVED",/저장하지 않은/],["EXTERNAL",/외부 연결/]]) {
+    await assert.rejects(readSlides(file, make, async (source,dir) => {
+      await convert(source,dir);
+      throw Object.assign(new Error("private"), {stdout:code + "\r\n"});
+    }), msg);
+    await assert.rejects(fs.stat(temp), {code:"ENOENT"});
+  }
+  assert.deepEqual(await fs.readFile(file), bytes);
+  await assert.rejects(readSlides("https://example.com/a.pptx", make, convert), /로컬/);
+  await assert.rejects(readSlides(file + ".pptm", make, convert), /로컬/);
+  const legacy = path.join(root, "외부.ppt");
+  await fs.writeFile(legacy, "legacy");
+  await assert.rejects(readSlides(legacy, make, async () => {
+    throw Object.assign(new Error("timeout"), {killed:true});
+  }), /시간이 초과/);
+});
+
 test("PowerPoint 변환 이미지 목록은 순번과 전체 매수 일치가 필요하다", () => {
-  assert.deepEqual(slideFiles(["source.pptx", "slide-0002.png", "slide-0001.png"], "OK 2"), ["slide-0001.png", "slide-0002.png"]);
+  assert.deepEqual(slideFiles(["slide-0002.png", "slide-0001.png"], "OK 2"), ["slide-0001.png", "slide-0002.png"]);
   for (const [entries, result] of [
     [["slide-0002.png"], "OK 1"],
     [["slide-0001.png"], "OK 2"],

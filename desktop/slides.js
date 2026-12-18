@@ -5,68 +5,70 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
-const { check, readLimited, resolveInputPath, MAX_BYTES } = require("./model");
+const { check, readLimited, resolveInputPath, localPath, MAX_BYTES } = require("./model");
 const messages = {
   EXTERNAL:
-    "외부 연결 또는 포함된 개체가 있는 PPTX입니다. 연결과 개체를 제거한 사본을 열어 주세요.",
+    "외부 연결, 매크로 또는 삽입된 활성 개체가 있는 PowerPoint 파일은 지원하지 않습니다.",
   LIMIT: "프레젠테이션이 지원 용량 또는 슬라이드 수를 초과합니다.",
   NO_POWERPOINT: "Microsoft PowerPoint를 설치한 후 다시 열어 주세요.",
+  OPEN_FAILED: "PowerPoint에서 원본을 열지 못했습니다. 로그인과 문서 열람 권한을 확인해 주세요.",
+  VIEW_FAILED: "PowerPoint의 제한된 보기에서 원본을 열지 못했습니다. PowerPoint에서 직접 연 상태로 다시 시도해 주세요.",
+  EXPORT_FAILED: "PowerPoint에서 슬라이드를 이미지로 내보내지 못했습니다. 문서의 내보내기 권한과 저장 공간을 확인해 주세요.",
+  UNSAVED: "PowerPoint에 저장하지 않은 변경 사항이 있습니다. 원본을 저장한 뒤 다시 열어 주세요.",
 };
-async function readSlides(bytes, makeScreen) {
+async function exportSlides(file, dir) {
   check(
     process.platform === "win32",
-    "PPTX 미리보기에는 Windows용 Microsoft PowerPoint가 필요합니다.",
+    "슬라이드 미리보기에는 Windows용 Microsoft PowerPoint가 필요합니다.",
   );
+  const exe = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const result = await run(exe, [
+    "-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "../native/render-slides.ps1"),
+  ], {
+    windowsHide: true,
+    timeout: 120000,
+    maxBuffer: 16384,
+    env: { ...process.env, AF_SLIDE_FOLDER: dir, AF_SLIDE_SOURCE: file },
+  });
+  return result.stdout;
+}
+async function readSlides(file, makeScreen, convert = exportSlides) {
+  check(localPath(file) && /\.pptx?$/i.test(file), "로컬 PowerPoint 파일을 선택해 주세요.");
+  const stat = await fs.stat(file);
+  check(stat.isFile() && stat.size > 0, "비어 있는 파일입니다. PowerPoint 원본을 확인해 주세요.");
+  check(stat.size <= MAX_BYTES, messages.LIMIT);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "af-slides-"));
   try {
-    await fs.writeFile(path.join(dir, "source.pptx"), bytes, { flag: "wx" });
     let result;
     try {
-      const exe = path.join(
-        process.env.SystemRoot,
-        "System32",
-        "WindowsPowerShell",
-        "v1.0",
-        "powershell.exe",
-      );
-      result = await run(
-        exe,
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-File",
-          path.join(__dirname, "../native/render-slides.ps1"),
-        ],
-        {
-          windowsHide: true,
-          timeout: 120000,
-          maxBuffer: 16384,
-          env: { ...process.env, AF_SLIDE_FOLDER: dir },
-        },
-      );
+      result = await convert(file, dir);
     } catch (err) {
+      if (err.stdout === undefined && !err.code && !err.killed) throw err;
       throw new Error(
         err.killed
           ? "슬라이드 읽기 시간이 초과되었습니다. PowerPoint의 대화 상자를 확인해 주세요."
           : messages[String(err.stdout).trim()] ||
-            "PowerPoint에서 파일과 사내 실행 정책을 확인해 주세요. 이미지 내보내기가 허용되면 슬라이드를 PNG나 JPG로 저장한 뒤 여러 장을 함께 열 수 있습니다.",
+            "PowerPoint 연동을 시작하지 못했습니다. 사내 실행 정책을 확인해 주세요.",
       );
     }
-    const files = slideFiles(await fs.readdir(dir), result.stdout);
+    const files = slideFiles(await fs.readdir(dir), result);
     const screens = [];
-    for (const [i, file] of files.entries())
+    for (const [i, image] of files.entries())
       screens.push({
         ...makeScreen(
-          await readLimited(path.join(dir, file)),
+          await readLimited(path.join(dir, image)),
           "슬라이드 " + (i + 1),
         ),
         slide: i + 1,
       });
     return screens;
   } finally {
-    await fs
-      .rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
-      .catch(() => {});
+    try {
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch {
+      throw new Error("임시 슬라이드 이미지를 삭제하지 못했습니다. Windows 임시 폴더에서 " +
+        path.basename(dir) + " 폴더를 확인해 주세요.");
+    }
   }
 }
 function slideFiles(entries, message) {

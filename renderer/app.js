@@ -271,6 +271,8 @@
       !window.confirm("저장하지 않은 변경 사항이 있습니다. 다른 파일을 열까요?")
     )
       return;
+    if (typeof file === "string" && !/^https?:/i.test(file) && /\.pptx?"?$/i.test(file))
+      $("busyText").textContent = "PowerPoint에서 여는 중… 로그인이나 권한 확인 창이 뜨면 확인해 주세요.";
     await accept(await value(af.open(file, typed)), typed ? file : null);
   }
   $("choose").onclick = () => action("파일 여는 중…", async () => open(await value(af.choose())));

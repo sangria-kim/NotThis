@@ -1,48 +1,16 @@
 $ErrorActionPreference = 'Stop'
-$folder = $env:AF_SLIDE_FOLDER
-$source = [IO.Path]::Combine($folder,'source.pptx')
 function Fail([string]$code) { throw $code }
-function Read-XmlEntry($entry) {
-  $stream = $entry.Open()
-  try {
-    $settings = New-Object Xml.XmlReaderSettings
-    $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
-    $settings.XmlResolver = $null
-    $settings.MaxCharactersInDocument = 16777216
-    $reader = [Xml.XmlReader]::Create($stream,$settings)
-    try {
-      $doc = New-Object Xml.XmlDocument
-      $doc.PreserveWhitespace = $true
-      $doc.XmlResolver = $null
-      $doc.Load($reader)
-      return ,$doc
-    } finally { $reader.Dispose() }
-  } finally { $stream.Dispose() }
-}
-function Save-XmlEntry($entry,$doc) {
-  $stream = $entry.Open()
-  try { $stream.SetLength(0); $doc.Save($stream) } finally { $stream.Dispose() }
-}
-function Remove-Links($zip,$entry,$ids) {
-  if ($entry.FullName -notmatch '^(.*?/)?_rels/([^/]+)\.rels$') { Fail 'EXTERNAL' }
-  $owner = $zip.GetEntry(($Matches[1] + $Matches[2]))
-  if ($null -eq $owner) { Fail 'OPEN_FAILED' }
-  $doc = Read-XmlEntry $owner
-  foreach ($node in @($doc.SelectNodes("//*[local-name()='hlinkClick' or local-name()='hlinkHover' or local-name()='hlinkMouseOver']"))) {
-    foreach ($attr in $node.Attributes) {
-      if ($attr.LocalName -eq 'id' -and $ids.Contains($attr.Value)) { [void]$node.ParentNode.RemoveChild($node); break }
-    }
-  }
-  Save-XmlEntry $owner $doc
-  $rels = Read-XmlEntry $entry
-  foreach ($node in @($rels.DocumentElement.ChildNodes)) {
-    if ($node -is [Xml.XmlElement] -and $ids.Contains($node.GetAttribute('Id'))) { [void]$rels.DocumentElement.RemoveChild($node) }
-  }
-  Save-XmlEntry $entry $rels
-}
-function Check-Package {
+
+# Never update the original package. Opaque containers and legacy files are
+# handled by Office in Protected View only, without enabling editing.
+function Test-NeedsProtectedView([string]$source) {
+  if ([IO.Path]::GetExtension($source) -eq '.ppt') { return $true }
   Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $zip = [IO.Compression.ZipFile]::Open($source,[IO.Compression.ZipArchiveMode]::Update)
+  try { $zip = [IO.Compression.ZipFile]::OpenRead($source) }
+  catch [IO.InvalidDataException] { return $true }
+  catch [UnauthorizedAccessException] { return $true }
+  catch [IO.IOException] { return $true }
+  $protected = $false
   try {
     if ($zip.Entries.Count -gt 15000) { Fail 'LIMIT' }
     [long]$total = 0
@@ -56,7 +24,6 @@ function Check-Package {
         $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
         $settings.XmlResolver = $null
         $settings.MaxCharactersInDocument = 8388608
-        $linkIds = New-Object 'System.Collections.Generic.HashSet[string]'
         $stream = $entry.Open()
         try {
           $reader = [Xml.XmlReader]::Create($stream,$settings)
@@ -66,7 +33,7 @@ function Check-Package {
               if ($reader.GetAttribute('ContentType') -match 'macroEnabled|vbaProject|activeX|oleObject') { Fail 'EXTERNAL' }
               if ($reader.LocalName -eq 'Relationship') {
                 if ($reader.GetAttribute('TargetMode') -eq 'External' -and $reader.GetAttribute('Type') -match '/hyperlink$') {
-                  [void]$linkIds.Add($reader.GetAttribute('Id'))
+                  $protected = $true
                   continue
                 }
                 $target = [Uri]::UnescapeDataString([string]$reader.GetAttribute('Target'))
@@ -75,43 +42,101 @@ function Check-Package {
             }
           } finally { $reader.Dispose() }
         } finally { $stream.Dispose() }
-        if ($linkIds.Count -gt 0) { Remove-Links $zip $entry $linkIds }
       }
     }
+    return $protected
   } finally { $zip.Dispose() }
 }
-$ppt = $null
-$deck = $null
-$oldSecurity = $null
-try {
-  Check-Package
-  try { $ppt = New-Object -ComObject PowerPoint.Application } catch { Fail 'NO_POWERPOINT' }
-  # The input is our private copy. Never close a user's presentation or quit a shared application.
-  $oldSecurity = $ppt.AutomationSecurity
-  try {
-    $ppt.AutomationSecurity = 3
-    $deck = $ppt.Presentations.Open($source,-1,0,0)
-  } finally { if ($null -ne $oldSecurity) { $ppt.AutomationSecurity = $oldSecurity } }
-  $count = $deck.Slides.Count
-  if ($count -lt 1 -or $count -gt 500) { Fail 'LIMIT' }
-  $ratio = $deck.PageSetup.SlideWidth / $deck.PageSetup.SlideHeight
-  $width = [int][Math]::Min(1600,1600*$ratio)
-  $height = [int][Math]::Max(1,[Math]::Round($width/$ratio))
-  [long]$bytes = 0
-  for ($i=1; $i -le $count; $i++) {
-    $out = [IO.Path]::Combine($folder, ('slide-{0:d4}.png' -f $i))
-    $slide = $deck.Slides.Item($i)
-    try { $slide.Export($out,'PNG',$width,$height) } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($slide) }
-    $bytes += ([IO.FileInfo]$out).Length
-    if ($bytes -gt 145MB) { Fail 'LIMIT' }
+
+function Release-OfficeObject($value) {
+  if ($null -ne $value -and [Runtime.InteropServices.Marshal]::IsComObject($value)) {
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($value)
   }
+}
+
+function Export-SlideImages($ppt, [string]$source, [string]$folder, [bool]$protected) {
+  $deck = $null
+  $ownedDeck = $false
+  $ownedView = $null
+  try {
+    # PowerPoint can reuse an existing instance. Match the full path, never
+    # ActivePresentation or a basename. Do not close or save a borrowed deck.
+    foreach ($open in $ppt.Presentations) {
+      if ([string]::Equals($open.FullName, $source, [StringComparison]::OrdinalIgnoreCase)) {
+        if (-not $open.Saved) { Fail 'UNSAVED' }
+        $deck = $open
+        break
+      }
+    }
+    if ($null -eq $deck) {
+      foreach ($view in $ppt.ProtectedViewWindows) {
+        if ([string]::Equals($view.Presentation.FullName, $source, [StringComparison]::OrdinalIgnoreCase)) {
+          $deck = $view.Presentation
+          break
+        }
+      }
+    }
+    if ($null -eq $deck) {
+      $oldSecurity = $ppt.AutomationSecurity
+      try {
+        $ppt.AutomationSecurity = 3 # msoAutomationSecurityForceDisable
+        if ($protected) {
+          try {
+            $ownedView = $ppt.ProtectedViewWindows.Open($source)
+            $deck = $ownedView.Presentation
+          } catch { Fail 'VIEW_FAILED' }
+        } else {
+          $deck = $ppt.Presentations.Open($source,-1,0,0)
+          $ownedDeck = ($deck.Windows.Count -eq 0 -and $deck.ReadOnly)
+          if (-not $deck.ReadOnly) { Fail 'OPEN_FAILED' }
+        }
+      } finally { $ppt.AutomationSecurity = $oldSecurity }
+    }
+    if ($null -eq $deck) { Fail 'OPEN_FAILED' }
+    $count = $deck.Slides.Count
+    if ($count -lt 1 -or $count -gt 500) { Fail 'LIMIT' }
+    $ratio = $deck.PageSetup.SlideWidth / $deck.PageSetup.SlideHeight
+    $width = [int][Math]::Min(1600,1600*$ratio)
+    $height = [int][Math]::Max(1,[Math]::Round($width/$ratio))
+    [long]$bytes = 0
+    for ($i=1; $i -le $count; $i++) {
+      $out = [IO.Path]::Combine($folder, ('slide-{0:d4}.png' -f $i))
+      $slide = $deck.Slides.Item($i)
+      try {
+        $slide.Export($out,'PNG',$width,$height)
+        $size = ([IO.FileInfo]$out).Length
+        if ($size -le 0) { Fail 'EXPORT_FAILED' }
+        $bytes += $size
+      } catch { Fail 'EXPORT_FAILED' }
+      finally { Release-OfficeObject $slide }
+      if ($bytes -gt 145MB) { Fail 'LIMIT' }
+    }
+    return $count
+  } finally {
+    try {
+      if ($null -ne $ownedView) { $ownedView.Close() }
+      if ($ownedDeck -and $deck.Windows.Count -eq 0) { $deck.Close() }
+    } finally {
+      Release-OfficeObject $deck
+      Release-OfficeObject $ownedView
+    }
+  }
+}
+
+if ($MyInvocation.InvocationName -eq '.') { return }
+$source = $env:AF_SLIDE_SOURCE
+$folder = $env:AF_SLIDE_FOLDER
+$env:AF_SLIDE_SOURCE = $null
+$env:AF_SLIDE_FOLDER = $null
+$ppt = $null
+try {
+  $protected = Test-NeedsProtectedView $source
+  try { $ppt = New-Object -ComObject PowerPoint.Application } catch { Fail 'NO_POWERPOINT' }
+  $count = Export-SlideImages $ppt $source $folder $protected
   [Console]::WriteLine(('OK {0}' -f $count))
 } catch {
   $code = $_.Exception.Message
-  if ($code -notin @('EXTERNAL','NO_POWERPOINT','LIMIT')) { $code = 'OPEN_FAILED' }
+  if ($code -notin @('EXTERNAL','NO_POWERPOINT','LIMIT','UNSAVED','VIEW_FAILED','EXPORT_FAILED')) { $code = 'OPEN_FAILED' }
   [Console]::WriteLine($code)
   exit 1
-} finally {
-  if ($null -ne $deck) { try { $deck.Close() } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($deck) } }
-  if ($null -ne $ppt) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($ppt) }
-}
+} finally { Release-OfficeObject $ppt }
