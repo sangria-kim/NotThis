@@ -540,9 +540,11 @@ test("가로·세로·긴 화면과 많은 메모, 아래 대체 배치, 페이�
     assert.throws(() => composite.layout(p,s,measure),/지원 크기/);
   }
   for (const [w,h] of [[16384,1],[1,16384],[4000,8000]]) {
+    assert.equal(composite.fits(w,h), true);
     assert.doesNotThrow(() => size(w,h));
   }
   for (const [w,h] of [[4000,8001],[16385,1],[1,16385],[0,10],[1.5,10]]) {
+    assert.equal(composite.fits(w,h), false);
     assert.throws(() => size(w,h), /이미지 크기/);
   }
   Object.assign(s,{width:640,height:400});

@@ -148,7 +148,7 @@
       return item;
     };
   }
-  const api = { layout, wrap, ready, render, exporter };
+  const api = { fits, layout, wrap, ready, render, exporter };
   if (typeof module !== "undefined") module.exports = api;
   else window.feedbackJpg = api;
 })();

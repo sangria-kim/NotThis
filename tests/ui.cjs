@@ -118,6 +118,7 @@ async function run() {
     async function open(file) {
       await app.evaluate(({dialog}, f) => {
         dialog.showOpenDialog = async (_, options) => {
+          globalThis.openFilters = options.filters;
           if (Array.isArray(f) && !options.properties.includes("multiSelections")) throw new Error("다중 선택 불가");
           return { canceled:false, filePaths:Array.isArray(f) ? f : [f] };
         };
@@ -472,6 +473,9 @@ async function run() {
       assert.match(await el.evaluate(el => getComputedStyle(el).backgroundImage),/linear-gradient.*79, 70, 229.*124, 58, 237/);
     console.log("PASS 블루·보라 테마, 선택 영역 왼쪽 위 번호 배지 색·이동·저장");
     await open(areaSave.file);
+    const [allFiles, ...groups] = await app.evaluate(() => globalThis.openFilters);
+    assert.deepEqual(allFiles.extensions, ["png","jpg","jpeg","html","htm","md","pptx","ppt","afreview"]);
+    assert.deepEqual(groups.flatMap(group => group.extensions), allFiles.extensions);
     assert.equal(await page.getByLabel("2번 메모").inputValue(),"이 영역 확인");
     const areaBadge=await at(.61,.58);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
@@ -540,6 +544,22 @@ async function run() {
     assert.deepEqual(await fs.readFile(path.join(pasted.dir,"original","클립보드.png")),
       Buffer.from(pasted.project.screens[0].png.split(",")[1],"base64"));
     console.log("PASS Ctrl+V 이미지 열기·취소·원본 저장, Ctrl+Z 추가·이동·삭제·메모와 번호 복원, 입력란 보호");
+    // Replacing an edited project must prompt until undo returns to the saved revision.
+    await click(.7,.6);
+    cancelReplace = true;
+    await open(jpg);
+    assert.equal(cancelReplace, false);
+    assert.equal(await button("count").textContent(), "2");
+    await can.focus();
+    await undoEdit();
+    assert.equal(await button("count").textContent(), "1");
+    cancelReplace = true;
+    await open(pasted.file);
+    assert.equal(cancelReplace, true);
+    cancelReplace = false;
+    assert.equal(await page.getByLabel("1번 메모").inputValue(), "붙여넣은 이미지");
+    assert.equal(await button("toast").isHidden(), true);
+    console.log("PASS 저장 후 추가 편집 시 교체 확인, 취소 후 작업 보존, 실행 취소로 저장 시점 복원");
     const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
     const priorName = await button("fileName").textContent();
     await open(pptx);
@@ -577,12 +597,20 @@ async function run() {
     assert.equal(await zoom.textContent(),"490%");
     await button("zoomIn").click();
     assert.equal(await zoom.textContent(),"500%");
+    await viewport.evaluate(el => {
+      for (let i=0; i<13; i++) el.dispatchEvent(new WheelEvent("wheel", {ctrlKey:true,deltaY:160,cancelable:true}));
+    });
+    assert.equal(await zoom.textContent(), "50%");
+    assert.ok(await button("zoomOut").isDisabled());
+    await button("zoomIn").click();
+    assert.equal(await zoom.textContent(), "60%");
     const slideNames = ["슬라이드1.PNG", "슬라이드2.jpeg", "슬라이드10.png"];
     const [one, two, ten] = slideNames.map(name => path.join(dir, name));
     await fs.copyFile(input, one);
     await fs.copyFile(jpg, two);
     await fs.copyFile(input, ten);
     await open([ten, one, two]);
+    assert.equal(await zoom.textContent(), "100%");
     const rail = page.getByRole("navigation", {name:"슬라이드 이미지"});
     assert.deepEqual(await rail.locator(".page-title").allTextContents(), slideNames);
     async function checkSlideKey(key, expected) {
@@ -622,6 +650,18 @@ async function run() {
     assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
     await page.getByLabel("1번 피드백 삭제").click();
     await checkSlideKey("ArrowUp", 2);
+    // A failed page change must not pop the undo entry or change the active slide.
+    await page.evaluate(() => {
+      const decode = Image.prototype.decode;
+      Image.prototype.decode = function () {
+        Image.prototype.decode = decode;
+        return Promise.reject(new Error("슬라이드 로딩 실패 시험"));
+      };
+    });
+    await undoEdit();
+    assert.match(await button("toastText").textContent(), /슬라이드 로딩 실패 시험/);
+    assert.equal(await rail.locator("[aria-current=page] .page-no").textContent(), "2");
+    assert.equal(await button("totalCount").textContent(), "전체 0개");
     await undoEdit();
     assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
     assert.equal(await button("totalCount").textContent(), "전체 1개");
@@ -684,7 +724,14 @@ async function run() {
       if (full) {
         await popup.getByRole("button", {name:"축소",exact:true}).click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "90%");
-        await popup.getByRole("button", {name:"확대",exact:true}).click();
+        for (let i=0; i<3; i++) await popup.locator("#zoomOut").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "50%");
+        assert.ok(await popup.locator("#zoomOut").isDisabled());
+        await popup.locator("#zoomReset").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
+        await popup.locator("#zoomOut").click();
+        await popup.locator("#zoomIn").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
         await popup.getByRole("button", {name:"확대",exact:true}).click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "110%");
         for (let i=0; i<10; i++) await popup.locator("#zoomIn").click();
