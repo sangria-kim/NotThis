@@ -340,15 +340,13 @@ function imageScreen(bytes, name) {
 function openImage(bytes, name) {
   return withOriginal({project:newProject(name, "image", [imageScreen(bytes, name)])}, name, bytes);
 }
-handle("paste-image", () => {
-  const image = clipboard.readImage();
-  check(!image.isEmpty(), "클립보드에 이미지가 없습니다. 화면을 캡처하거나 이미지를 복사해 주세요.");
-  const {width,height} = image.getSize();
-  size(width,height);
-  const bytes = image.toPNG();
-  const name = "클립보드.png";
-  const project = newProject(name, "image", [pngScreen(bytes, name)]);
-  return withOriginal({project}, name, bytes);
+handle("paste-image", async () => {
+  const items = await clipboard.read();
+  const image = items.find(item => item.types.includes("image/png"));
+  check(image, "클립보드에 이미지가 없습니다. 화면을 캡처하거나 이미지를 복사해 주세요.");
+  const blob = await image.getType("image/png");
+  check(blob.size <= MAX_BYTES, "이미지가 200MB를 초과했습니다.");
+  return openImage(Buffer.from(await blob.arrayBuffer()), "클립보드.png");
 });
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();
@@ -439,7 +437,7 @@ handle("save", async (p, images, name) => {
     saveParent=null;
     let copied=false;
     try {
-      clipboard.writeText(folder);
+      await clipboard.writeText(folder);
       copied=true;
     } catch {
       // The files are already committed. Report a copy failure without retrying the save.

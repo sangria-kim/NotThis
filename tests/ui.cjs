@@ -108,9 +108,9 @@ async function run() {
     await app.evaluate(({clipboard}, native) => {
       const write = clipboard.writeText.bind(clipboard);
       globalThis.testClipboard = { writes:[], fail:false };
-      clipboard.writeText = (value) => {
+      clipboard.writeText = async (value) => {
         if (globalThis.testClipboard.fail) throw new Error("Clipboard failure fixture");
-        if (native) write(value);
+        if (native) await write(value);
         globalThis.testClipboard.writes.push(value);
       };
     },nativeClipboard);
@@ -247,11 +247,17 @@ async function run() {
       await button("busy").waitFor({state:"hidden"});
     }
     // Only use the system clipboard in the disposable Windows CI environment.
-    await app.evaluate(({clipboard,nativeImage}, {native,input}) => {
-      const image = nativeImage.createFromPath(input);
-      if (native) clipboard.writeImage(image);
-      else clipboard.readImage = () => globalThis.testClipboard.empty ? nativeImage.createEmpty() : image;
-    }, {native:nativeClipboard,input});
+    async function setClipboardImage() {
+      await app.evaluate(async ({clipboard,ClipboardItem,nativeImage}, {native,input}) => {
+        if (typeof clipboard.read !== "function" || typeof clipboard.write !== "function")
+          throw new Error("Electron clipboard API unavailable");
+        const bytes = nativeImage.createFromPath(input).toPNG();
+        const item = new ClipboardItem({"image/png":new Blob([bytes], {type:"image/png"})});
+        if (native) await clipboard.write([item]);
+        else clipboard.read = async () => [item];
+      }, {native:nativeClipboard,input});
+    }
+    await setClipboardImage();
     await pasteImage();
     assert.equal(await button("fileName").textContent(),"클립보드.png");
     assert.equal(await button("fileMeta").textContent(),"640 × 400");
@@ -514,17 +520,14 @@ async function run() {
     assert.equal(await button("overall").inputValue(),"임시 지시");
     await undoEdit();
     assert.equal(await button("overall").inputValue(),"전체 톤 유지");
-    await app.evaluate(({clipboard},native) => {
-      if (native) clipboard.writeText("text only");
-      else globalThis.testClipboard.empty = true;
+    await app.evaluate(async ({clipboard,ClipboardItem},native) => {
+      if (native) await clipboard.writeText("text only");
+      else clipboard.read = async () => [new ClipboardItem({"text/plain":"text only"})];
     },nativeClipboard);
     await pasteImage();
     assert.match(await button("toastText").textContent(), /클립보드에 이미지가 없습니다/);
     assert.equal(await page.getByLabel("2번 메모").inputValue(), "이 영역 확인");
-    await app.evaluate(({clipboard,nativeImage},{native,input}) => {
-      if (native) clipboard.writeImage(nativeImage.createFromPath(input));
-      else globalThis.testClipboard.empty = false;
-    },{native:nativeClipboard,input});
+    await setClipboardImage();
     await button("overall").fill("이전 작업");
     await can.focus();
     await pasteImage();
