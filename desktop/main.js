@@ -346,7 +346,11 @@ handle("paste-image", async () => {
   check(image, "클립보드에 이미지가 없습니다. 화면을 캡처하거나 이미지를 복사해 주세요.");
   const blob = await image.getType("image/png");
   check(blob.size <= MAX_BYTES, "이미지가 200MB를 초과했습니다.");
-  return openImage(Buffer.from(await blob.arrayBuffer()), "클립보드.png");
+  // Keep the clipboard PNG intact in both the project and its original file.
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const name = "클립보드.png";
+  const project = newProject(name, "image", [pngScreen(bytes, name)]);
+  return withOriginal({project}, name, bytes);
 });
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();

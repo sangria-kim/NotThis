@@ -546,6 +546,9 @@ async function run() {
     assert.equal(pasted.project.screens[0].annotations[0].memo,"붙여넣은 이미지");
     assert.deepEqual(await fs.readFile(path.join(pasted.dir,"original","클립보드.png")),
       Buffer.from(pasted.project.screens[0].png.split(",")[1],"base64"));
+    assert.ok(await app.evaluate(({nativeImage}, {input, png}) =>
+      nativeImage.createFromPath(input).toBitmap().equals(nativeImage.createFromDataURL(png).toBitmap()),
+      {input, png:pasted.project.screens[0].png}), "Clipboard image pixels must match the copied image");
     console.log("PASS Ctrl+V 이미지 열기·취소·원본 저장, Ctrl+Z 추가·이동·삭제·메모와 번호 복원, 입력란 보호");
     // Replacing an edited project must prompt until undo returns to the saved revision.
     await click(.7,.6);
