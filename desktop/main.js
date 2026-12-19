@@ -397,6 +397,13 @@ function imageScreen(bytes, name) {
 function openImage(bytes, name) {
   return withOriginal({project:newProject(name, "image", [imageScreen(bytes, name)])}, name, bytes);
 }
+handle("paste-image", () => {
+  const image = clipboard.readImage();
+  check(!image.isEmpty(), "클립보드에 이미지가 없습니다. 화면을 캡처하거나 이미지를 복사해 주세요.");
+  const {width,height} = image.getSize();
+  size(width,height);
+  return openImage(image.toPNG(), "클립보드.png");
+});
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();
   const name = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(base) || base.length > 180

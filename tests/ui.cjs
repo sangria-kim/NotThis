@@ -93,7 +93,14 @@ async function run() {
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
-    page.on("dialog", (d) => d.accept());
+    let cancelReplace = false;
+    page.on("dialog", d => {
+      if (cancelReplace && d.type() === "confirm") {
+        cancelReplace = false;
+        return d.dismiss();
+      }
+      return d.accept();
+    });
     assert.deepEqual((await page.locator("header button").allTextContents()).map(t => t.trim()),
       ["파일 열기","열기","−","+"]);
     assert.ok(await page.locator("#save").isHidden());
@@ -230,6 +237,23 @@ async function run() {
       }, inputElem);
       await button("busy").waitFor({ state: "hidden" });
     }
+    async function pasteImage() {
+      await page.keyboard.press("Control+v");
+      await button("busy").waitFor({state:"hidden"});
+    }
+    async function undoEdit() {
+      await page.keyboard.press("Control+z");
+      await button("busy").waitFor({state:"hidden"});
+    }
+    // Only use the system clipboard in the disposable Windows CI environment.
+    await app.evaluate(({clipboard,nativeImage}, {native,input}) => {
+      const image = nativeImage.createFromPath(input);
+      if (native) clipboard.writeImage(image);
+      else clipboard.readImage = () => globalThis.testClipboard.empty ? nativeImage.createEmpty() : image;
+    }, {native:nativeClipboard,input});
+    await pasteImage();
+    assert.equal(await button("fileName").textContent(),"클립보드.png");
+    assert.equal(await button("fileMeta").textContent(),"640 × 400");
     await page.evaluate(() => {
       const original = Image.prototype.decode;
       window.decodeProbe = { calls: 0, reject: false, original };
@@ -457,6 +481,65 @@ async function run() {
     await page.getByLabel("2번 메모").fill("번호 재정렬");
     await page.getByLabel("1번 피드백 삭제").click();
     assert.equal(await page.getByLabel("1번 메모").inputValue(), "번호 재정렬");
+    await undoEdit();
+    assert.equal(await page.getByLabel("1번 메모").inputValue(), pin.memo);
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "번호 재정렬");
+    await undoEdit();
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "");
+    await undoEdit();
+    assert.equal(await button("count").textContent(), "1");
+    await undoEdit();
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "이 영역 확인");
+    const regionBefore = await page.locator(".coord").last().textContent();
+    await drag(.65,.64,.7,.73);
+    assert.notEqual(await page.locator(".coord").last().textContent(), regionBefore);
+    await undoEdit();
+    assert.equal(await page.locator(".coord").last().textContent(), regionBefore);
+    await click(.5,.5);
+    assert.equal(await button("count").textContent(),"3");
+    await undoEdit();
+    assert.equal(await button("count").textContent(),"2");
+    await drag(.1,.1,.2,.2);
+    await undoEdit();
+    assert.equal(await button("count").textContent(),"2");
+    await button("overall").fill("임시 지시");
+    await can.focus();
+    cancelReplace = true;
+    await pasteImage();
+    assert.equal(cancelReplace,false);
+    assert.equal(await button("overall").inputValue(),"임시 지시");
+    await undoEdit();
+    assert.equal(await button("overall").inputValue(),"전체 톤 유지");
+    await app.evaluate(({clipboard},native) => {
+      if (native) clipboard.writeText("text only");
+      else globalThis.testClipboard.empty = true;
+    },nativeClipboard);
+    await pasteImage();
+    assert.match(await button("toastText").textContent(), /클립보드에 이미지가 없습니다/);
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "이 영역 확인");
+    await app.evaluate(({clipboard,nativeImage},{native,input}) => {
+      if (native) clipboard.writeImage(nativeImage.createFromPath(input));
+      else globalThis.testClipboard.empty = false;
+    },{native:nativeClipboard,input});
+    await button("overall").fill("이전 작업");
+    await can.focus();
+    await pasteImage();
+    assert.equal(await button("fileName").textContent(),"클립보드.png");
+    await undoEdit();
+    assert.equal(await button("overall").inputValue(),"");
+    assert.equal(await button("count").textContent(),"0");
+    await click(.3,.4);
+    await page.getByLabel("1번 메모").fill("붙여넣은 이미지");
+    for (const field of [button("filePath"), button("overall"), page.getByLabel("1번 메모")]) {
+      await field.focus();
+      assert.ok(await field.evaluate(el=>["KeyV","KeyZ"].every(code=>el.dispatchEvent(
+        new KeyboardEvent("keydown",{ctrlKey:true,code,key:code.at(-1).toLowerCase(),bubbles:true,cancelable:true})))));
+    }
+    const pasted = await save("클립보드 저장");
+    assert.equal(pasted.project.screens[0].annotations[0].memo,"붙여넣은 이미지");
+    assert.deepEqual(await fs.readFile(path.join(pasted.dir,"original","클립보드.png")),
+      Buffer.from(pasted.project.screens[0].png.split(",")[1],"base64"));
+    console.log("PASS Ctrl+V 이미지 열기·취소·원본 저장, Ctrl+Z 추가·이동·삭제·메모와 번호 복원, 입력란 보호");
     const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
     const priorName = await button("fileName").textContent();
     await open(pptx);
@@ -537,6 +620,12 @@ async function run() {
     await checkSlideKey("ArrowUp", 2);
     await checkSlideKey("ArrowDown", 10);
     assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    await page.getByLabel("1번 피드백 삭제").click();
+    await checkSlideKey("ArrowUp", 2);
+    await undoEdit();
+    assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    assert.equal(await button("totalCount").textContent(), "전체 1개");
+    assert.equal(await rail.locator("[aria-current=page] .pin-badge").textContent(),"1");
     await drop([one, html]);
     assert.match(await button("toastText").textContent(), /이미지만/);
     const broken = path.join(dir, "슬라이드11.png");

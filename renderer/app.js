@@ -12,7 +12,9 @@
     mode = "home",
     changed = false,
     waiting = false;
-  let editRevision = 0;
+  let editRevision = 0, savedRevision = 0, nextRevision = 0;
+  const undoStack = [];
+  let textEdit = null, autoMemo = null;
   let gesture = null,
     toastTimer = null;
   let spaceHeld = false, pan = null, wheelDelta = 0;
@@ -25,11 +27,61 @@
     $("toast").hidden = false;
     if (duration > 0) toastTimer = setTimeout(() => ($("toast").hidden = true), duration);
   }
-  function dirty(val) {
-    if (val) { editRevision++; $("toast").hidden = true; }
-    changed = val;
-    af.dirty(val);
+  function setRevision(revision = ++nextRevision) {
+    editRevision = revision;
+    $("toast").hidden = true;
+    changed = editRevision !== savedRevision;
+    af.dirty(changed);
     syncHeader();
+  }
+  function markSaved() {
+    savedRevision = editRevision;
+    setRevision(editRevision);
+  }
+  // Keep the images out of history. Edits replace annotation objects, so
+  // unchanged notes and stroke coordinates can be shared between revisions.
+  function checkpoint() {
+    const s = screen();
+    textEdit = null;
+    undoStack.push({
+      screenId:s.id, annotations:s.annotations.slice(), nextNumber:s.nextNumber,
+      overall:project.overall, selected, revision:editRevision,
+    });
+    if (undoStack.length > 100) undoStack.shift();
+  }
+  function editText(field, before, apply) {
+    autoMemo = null;
+    if (field.value === before) return;
+    if (textEdit?.field !== field) {
+      checkpoint();
+      textEdit = {field, before};
+    }
+    apply(field.value);
+    if (field.value === textEdit.before) {
+      // Native text undo has already restored this entire edit.
+      textEdit = null;
+      setRevision(undoStack.pop().revision);
+    } else setRevision();
+  }
+  document.addEventListener("focusout", () => { textEdit = autoMemo = null; });
+  async function undo() {
+    const prior = undoStack.at(-1);
+    if (!prior) return notify("실행 취소할 작업이 없습니다.", 1600);
+    if (prior.screenId !== project.activeId) {
+      await selectScreen(prior.screenId);
+      if (project.activeId !== prior.screenId || undoStack.at(-1) !== prior) return;
+    }
+    undoStack.pop();
+    const s = screen();
+    s.annotations = prior.annotations;
+    s.nextNumber = prior.nextNumber;
+    project.overall = prior.overall;
+    $("overall").value = project.overall || "";
+    selected = prior.selected;
+    setRevision(prior.revision);
+    renderNotes();
+    paint();
+    canvas.focus({preventScroll:true});
   }
   function syncHeader() {
     $("save").disabled = !project;
@@ -141,10 +193,24 @@
     syncHand();
   }
   window.addEventListener("keydown", async (e) => {
-    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
-      || e.defaultPrevented || $("saveDialog").open || mode !== "edit" || waiting || !image || gesture
-      || (e.target instanceof Element && (e.target.isContentEditable ||
-        e.target.closest("input,textarea,select")))) return;
+    if (e.isComposing || e.altKey || e.shiftKey || e.defaultPrevented ||
+        $("saveDialog").open || waiting || gesture || pan) return;
+    const editing = e.target instanceof Element &&
+      (e.target.isContentEditable || e.target.closest("input,textarea,select"));
+    if (e.ctrlKey || e.metaKey) {
+      if (spaceHeld) return;
+      if (e.code === "KeyV" && !editing) {
+        e.preventDefault();
+        if (!e.repeat) await action("이미지 붙여넣는 중…", async () => {
+          if (confirmReplace()) await accept(await value(af.pasteImage()));
+        });
+      } else if (e.code === "KeyZ" && project && (!editing || e.target === autoMemo)) {
+        e.preventDefault();
+        await undo();
+      }
+      return;
+    }
+    if (editing || mode !== "edit" || !image) return;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       if ($("slideRail").hidden || project.screens.length < 2 || spaceHeld || pan) return;
       e.preventDefault();
@@ -244,10 +310,11 @@
     opened.src = p.screens.find((s) => s.id === p.activeId).png;
     await opened.decode();
     project = p;
+    undoStack.length = 0;
+    textEdit = autoMemo = null;
     af.opened(sourceId);
     image = null;
-    dirty(false);
-    $("toast").hidden = true;
+    markSaved();
     if (address && !result.reopened && !p.source.address) p.source.address = address.replace(/^"(.+)"$/, "$1");
     $("filePath").value = p.source.address || "";
     $("fileChip").hidden = false;
@@ -276,13 +343,11 @@
     showScreen(opened);
     requestAnimationFrame(() => { if (!waiting) canvas.focus({preventScroll:true}); });
   }
+  function confirmReplace() {
+    return !changed || window.confirm("저장하지 않은 변경 사항이 있습니다. 새 작업을 열까요?");
+  }
   async function open(file, typed = false) {
-    if (!file) return;
-    if (
-      changed &&
-      !window.confirm("저장하지 않은 변경 사항이 있습니다. 다른 파일을 열까요?")
-    )
-      return;
+    if (!file || !confirmReplace()) return;
     if (typeof file === "string" && !/^https?:/i.test(file) && /\.pptx?"?$/i.test(file))
       $("busyText").textContent = "PowerPoint에서 여는 중… 로그인이나 권한 확인 창이 뜨면 확인해 주세요.";
     await accept(await value(af.open(file, typed)), typed ? file : null);
@@ -334,25 +399,28 @@
   $("prev").onclick = () => stepPage(-1);
   $("next").onclick = () => stepPage(1);
   $("overall").oninput = () => {
-    project.overall = $("overall").value;
-    dirty(true);
+    editText($("overall"), project.overall || "", text => { project.overall = text; });
   };
   $("slidePages").onclick = (e) => {
     const page = e.target.closest("button[data-screen-id]");
     if (page) selectScreen(page.dataset.screenId);
   };
-  function focusMemo(id) {
+  function focusMemo(id, justEdited = false) {
     const el = document.getElementById("memo-" + id);
     el?.focus();
+    // A new or moved mark focuses its memo automatically. Until typing
+    // begins, Ctrl+Z should undo the mark instead of an empty text edit.
+    autoMemo = justEdited ? el : null;
     el?.scrollIntoView({ block: "nearest" });
   }
   function remove(id) {
     const s = screen();
-    s.annotations = s.annotations.filter((a) => a.id !== id);
-    s.annotations.forEach((a, index) => { a.number = index + 1; });
+    checkpoint();
+    s.annotations = s.annotations.filter(a => a.id !== id)
+      .map((a, i) => a.number === i+1 ? a : {...a, number:i+1});
     s.nextNumber = s.annotations.length + 1;
     if (selected === id) selected = null;
-    dirty(true);
+    setRevision();
     renderNotes();
     paint();
   }
@@ -375,7 +443,7 @@
     if (page) updateBadge(page, s);
     $("totalCount").textContent = page
       ? "전체 " + project.screens.reduce((sum, item) => sum + item.annotations.length, 0) + "개" : "";
-    box.replaceChildren(...list.map(a => {
+    box.replaceChildren(...list.map((a, index) => {
       const card = $("memoTemplate").content.firstElementChild.cloneNode(true);
       card.classList.toggle("sel", a.id === selected);
       card.dataset.id = a.id;
@@ -389,9 +457,11 @@
       textarea.id = "memo-" + a.id;
       textarea.setAttribute("aria-label", a.number + "번 메모");
       textarea.value = a.memo;
+      textarea.onpointerdown = () => { autoMemo = null; };
       textarea.oninput = () => {
-        a.memo = textarea.value;
-        dirty(true);
+        editText(textarea, list[index].memo, text => {
+          list[index] = {...list[index], memo:text};
+        });
       };
       textarea.onfocus = () => markSelected(a.id);
       card.onclick = e => {
@@ -457,17 +527,19 @@
     if(g.original) {
       if(moved(e,g)) {
         const draft=draw.translate(g.original,p.x-g.start.x,p.y-g.start.y);
-        Object.assign(g.original, draft);
-        dirty(true);
+        checkpoint();
+        s.annotations[s.annotations.indexOf(g.original)] = draft;
+        setRevision();
         renderNotes();
       }
-      focusMemo(g.original.id);
+      focusMemo(g.original.id, moved(e,g));
       paint();return;
     }
     const region=regionBetween(g.start,p);
     if(!region&&moved(e,g)){paint();return;}
     if(s.annotations.length>=10000){notify("한 화면에 메모를 10,000개까지 추가할 수 있습니다.");paint();return;}
-    const a=make(s,p,region);s.annotations.push(a);selected=a.id;dirty(true);renderNotes();paint();focusMemo(a.id);
+    checkpoint();
+    const a=make(s,p,region);s.annotations.push(a);selected=a.id;setRevision();renderNotes();paint();focusMemo(a.id,true);
   };
   canvas.onpointercancel = canvas.onlostpointercapture = () => {
     if(!gesture)return;
@@ -540,7 +612,7 @@
         }
       }
       const {folder,copied,skipped}=await value(af.save(snapshot,output,name));
-      if(project===savingProject && revision===editRevision)dirty(false);
+      if(project===savingProject && revision===editRevision)markSaved();
       saveDialog.close();
       const status=copied?"폴더 경로 복사됨":"폴더 경로를 복사하지 못했습니다";
       if(skipped.length){

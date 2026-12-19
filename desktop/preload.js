@@ -3,6 +3,7 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 contextBridge.exposeInMainWorld("af", {
   choose: () => invoke("choose"),
   open: (path, typed) => invoke("open", path, typed),
+  pasteImage: () => invoke("paste-image"),
   capture: (scope) => invoke("capture", scope),
   cancelSlides: () => invoke("cancel-slides"),
   onSlideProgress: (fn) => ipcRenderer.on("slide-progress", (_e, count, total) => fn(count, total)),
