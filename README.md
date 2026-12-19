@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.22/NotThis-1.0.1-rc.22-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
+  <a href="https://github.com/sangria-kim/NotThis/releases/download/v1.0.1-rc.23/NotThis-1.0.1-rc.23-win-x64-setup.exe"><img src="docs/download-windows.svg" width="228" alt="Windows용 설치 파일 다운로드"></a>
   <br>
-  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.22">1.0.1-rc.22 시험판</a>　·　.exe</sub>
+  <sub>Windows 11 x64　·　<a href="https://github.com/sangria-kim/NotThis/releases/tag/v1.0.1-rc.23">1.0.1-rc.23 시험판</a>　·　.exe</sub>
 </p>
 
 <p align="center">

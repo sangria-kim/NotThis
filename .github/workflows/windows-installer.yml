@@ -37,10 +37,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1.0.1-rc.21 -p '*-setup.exe' -D previous
+          gh release download v1.0.1-rc.22 -p '*-setup.exe' -D previous
           if ($LASTEXITCODE) { throw 'Previous installer download failed' }
-          $previous = Get-Item previous\NotThis-1.0.1-rc.21-win-x64-setup.exe
-          if ((Get-FileHash $previous).Hash -ne '736f90681840492f9920b9ee728638bf8de736f1d47e4982bec468c458302148') {
+          $previous = Get-Item previous\NotThis-1.0.1-rc.22-win-x64-setup.exe
+          if ((Get-FileHash $previous).Hash -ne '5b73d38b2a78540a7aeffe4288598a00376558b3c7cdda26d10671ecf05917b3') {
             throw 'Unexpected previous installer checksum'
           }
       - name: Verify paths, running app prompt and full package upgrade

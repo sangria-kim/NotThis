@@ -141,7 +141,7 @@ function Test-FullPackage {
     $exe = Join-Path $path 'NotThis.exe'
     $version = (Get-Content -Raw -LiteralPath (Join-Path $repo 'package.json') | ConvertFrom-Json).version
     $candidate = Join-Path $repo "dist\NotThis-$version-win-x64-setup.exe"
-    $installer = Join-Path $repo 'previous\NotThis-1.0.1-rc.21-win-x64-setup.exe'
+    $installer = Join-Path $repo 'previous\NotThis-1.0.1-rc.22-win-x64-setup.exe'
     Install-Test $path 0
     $note = Join-Path $path 'feedback\existing.md'
     Set-Content -LiteralPath $note -Value 'keep this note'
@@ -152,10 +152,10 @@ function Test-FullPackage {
         $old = Wait-AppWindow $exe
         $setup = Start-Process -FilePath $installer -PassThru
         $retry = Wait-SetupButton $setup 4
-        if ($old.HasExited -or (Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne '1.0.1-rc.21') {
+        if ($old.HasExited -or (Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne '1.0.1-rc.22') {
             throw 'Setup changed the running installation before confirmation'
         }
-        'PASS: rc.21 is still open at the Retry prompt'
+        'PASS: rc.22 is still open at the Retry prompt'
         if (!$old.CloseMainWindow() -or !$old.WaitForExit(15000)) { throw 'Could not close the old app normally' }
         if (![SetupDialog]::PostMessageW($retry, 0x00F5, 0, 0)) { throw 'Retry failed' }
         $install = Wait-SetupButton $setup 1
@@ -167,7 +167,11 @@ function Test-FullPackage {
         }
         Assert-Installed $path
         if ((Get-Content -LiteralPath $note) -ne 'keep this note') { throw 'Upgrade lost feedback' }
-        foreach ($file in @('package.json','renderer\app.js','renderer\feedback-jpg.js','desktop\main.js','desktop\slides.js','native\render-slides.ps1')) {
+        foreach ($file in @(
+            'package.json','renderer\app.js','renderer\feedback-jpg.js','renderer\limits.js',
+            'renderer\preview.js','desktop\main.js','desktop\slides.js','desktop\html-slides.js',
+            'desktop\preview-render.js','native\render-slides.ps1'
+        )) {
             if ((Get-FileHash (Join-Path $repo $file)).Hash -ne (Get-FileHash (Join-Path $path "resources\app\$file")).Hash) {
                 throw "Installed file differs from source: $file"
             }
@@ -178,7 +182,7 @@ function Test-FullPackage {
         }
         $updated = Wait-AppWindow $exe
         if (!$updated.CloseMainWindow() -or !$updated.WaitForExit(15000)) { throw 'Could not close the updated app' }
-        "PASS: upgraded rc.21 to $version in the same wizard, preserved feedback and launched the updated app"
+        "PASS: upgraded rc.22 to $version in the same wizard, preserved feedback and launched the updated app"
         Remove-Test $path
         $fresh = Join-Path $root 'Fresh NotThis'
         Install-Test $fresh 0
