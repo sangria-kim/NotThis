@@ -9,11 +9,16 @@
     const end = a.points[1];
     return xy + " · " + percent(end.x - start.x) + "×" + percent(end.y - start.y);
   }
-  const isSlideDeck = kind => kind === "pptx" || kind === "slide-images";
+  const slideTypes = new Map([
+    ["pptx", "PowerPoint"], ["slide-images", "이미지"], ["html-slides", "HTML"],
+  ]);
+  const slideType = kind => slideTypes.get(kind);
+  const isSlideDeck = kind => slideTypes.has(kind);
   function exportScreens(project) {
-    return project.screens.filter(s => s.annotations.length || !isSlideDeck(project.source.kind));
+    const slides = isSlideDeck(project.source.kind);
+    return project.screens.filter(s => !slides || s.annotations.length);
   }
-  const feedback = { coordinates, exportScreens, isSlideDeck };
+  const feedback = { coordinates, exportScreens, slideType, isSlideDeck };
   if (typeof module !== "undefined") module.exports = feedback;
   else window.feedback = feedback;
 })();

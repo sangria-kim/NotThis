@@ -93,7 +93,14 @@ async function run() {
     page.setDefaultTimeout(10000);
     const pageErrors = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
-    page.on("dialog", (d) => d.accept());
+    let cancelReplace = false;
+    page.on("dialog", d => {
+      if (cancelReplace && d.type() === "confirm") {
+        cancelReplace = false;
+        return d.dismiss();
+      }
+      return d.accept();
+    });
     assert.deepEqual((await page.locator("header button").allTextContents()).map(t => t.trim()),
       ["파일 열기","열기","−","+"]);
     assert.ok(await page.locator("#save").isHidden());
@@ -101,9 +108,9 @@ async function run() {
     await app.evaluate(({clipboard}, native) => {
       const write = clipboard.writeText.bind(clipboard);
       globalThis.testClipboard = { writes:[], fail:false };
-      clipboard.writeText = (value) => {
+      clipboard.writeText = async (value) => {
         if (globalThis.testClipboard.fail) throw new Error("Clipboard failure fixture");
-        if (native) write(value);
+        if (native) await write(value);
         globalThis.testClipboard.writes.push(value);
       };
     },nativeClipboard);
@@ -111,6 +118,7 @@ async function run() {
     async function open(file) {
       await app.evaluate(({dialog}, f) => {
         dialog.showOpenDialog = async (_, options) => {
+          globalThis.openFilters = options.filters;
           if (Array.isArray(f) && !options.properties.includes("multiSelections")) throw new Error("다중 선택 불가");
           return { canceled:false, filePaths:Array.isArray(f) ? f : [f] };
         };
@@ -141,7 +149,7 @@ async function run() {
       const file=path.join(dir,"project.afreview");
       const project=JSON.parse(await fs.readFile(file,"utf8"));
       const screens=require("../renderer/feedback").exportScreens(project);
-      const slides=["pptx","slide-images"].includes(project.source.kind);
+      const slides=["pptx","slide-images","html-slides"].includes(project.source.kind);
       const expected=screens.map((s,i)=>slides
         ? "feedback-slide-"+String(s.slide).padStart(2,"0")+".jpg" : "feedback-"+String(i+1).padStart(3,"0")+".jpg");
       assert.deepEqual((await fs.readdir(dir)).filter(f=>f.endsWith(".jpg")).sort(),expected.slice().sort());
@@ -230,6 +238,29 @@ async function run() {
       }, inputElem);
       await button("busy").waitFor({ state: "hidden" });
     }
+    async function pasteImage() {
+      await page.keyboard.press("Control+v");
+      await button("busy").waitFor({state:"hidden"});
+    }
+    async function undoEdit() {
+      await page.keyboard.press("Control+z");
+      await button("busy").waitFor({state:"hidden"});
+    }
+    // Only use the system clipboard in the disposable Windows CI environment.
+    async function setClipboardImage() {
+      await app.evaluate(async ({clipboard,ClipboardItem,nativeImage}, {native,input}) => {
+        if (typeof clipboard.read !== "function" || typeof clipboard.write !== "function")
+          throw new Error("Electron clipboard API unavailable");
+        const bytes = nativeImage.createFromPath(input).toPNG();
+        const item = new ClipboardItem({"image/png":new Blob([bytes], {type:"image/png"})});
+        if (native) await clipboard.write([item]);
+        else clipboard.read = async () => [item];
+      }, {native:nativeClipboard,input});
+    }
+    await setClipboardImage();
+    await pasteImage();
+    assert.equal(await button("fileName").textContent(),"클립보드.png");
+    assert.equal(await button("fileMeta").textContent(),"640 × 400");
     await page.evaluate(() => {
       const original = Image.prototype.decode;
       window.decodeProbe = { calls: 0, reject: false, original };
@@ -448,6 +479,9 @@ async function run() {
       assert.match(await el.evaluate(el => getComputedStyle(el).backgroundImage),/linear-gradient.*79, 70, 229.*124, 58, 237/);
     console.log("PASS 블루·보라 테마, 선택 영역 왼쪽 위 번호 배지 색·이동·저장");
     await open(areaSave.file);
+    const [allFiles, ...groups] = await app.evaluate(() => globalThis.openFilters);
+    assert.deepEqual(allFiles.extensions, ["png","jpg","jpeg","html","htm","md","pptx","ppt","afreview"]);
+    assert.deepEqual(groups.flatMap(group => group.extensions), allFiles.extensions);
     assert.equal(await page.getByLabel("2번 메모").inputValue(),"이 영역 확인");
     const areaBadge=await at(.61,.58);
     await page.mouse.click(areaBadge.x,areaBadge.y,{button:"right"});
@@ -457,6 +491,81 @@ async function run() {
     await page.getByLabel("2번 메모").fill("번호 재정렬");
     await page.getByLabel("1번 피드백 삭제").click();
     assert.equal(await page.getByLabel("1번 메모").inputValue(), "번호 재정렬");
+    await undoEdit();
+    assert.equal(await page.getByLabel("1번 메모").inputValue(), pin.memo);
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "번호 재정렬");
+    await undoEdit();
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "");
+    await undoEdit();
+    assert.equal(await button("count").textContent(), "1");
+    await undoEdit();
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "이 영역 확인");
+    const regionBefore = await page.locator(".coord").last().textContent();
+    await drag(.65,.64,.7,.73);
+    assert.notEqual(await page.locator(".coord").last().textContent(), regionBefore);
+    await undoEdit();
+    assert.equal(await page.locator(".coord").last().textContent(), regionBefore);
+    await click(.5,.5);
+    assert.equal(await button("count").textContent(),"3");
+    await undoEdit();
+    assert.equal(await button("count").textContent(),"2");
+    await drag(.1,.1,.2,.2);
+    await undoEdit();
+    assert.equal(await button("count").textContent(),"2");
+    await button("overall").fill("임시 지시");
+    await can.focus();
+    cancelReplace = true;
+    await pasteImage();
+    assert.equal(cancelReplace,false);
+    assert.equal(await button("overall").inputValue(),"임시 지시");
+    await undoEdit();
+    assert.equal(await button("overall").inputValue(),"전체 톤 유지");
+    await app.evaluate(async ({clipboard,ClipboardItem},native) => {
+      if (native) await clipboard.writeText("text only");
+      else clipboard.read = async () => [new ClipboardItem({"text/plain":"text only"})];
+    },nativeClipboard);
+    await pasteImage();
+    assert.match(await button("toastText").textContent(), /클립보드에 이미지가 없습니다/);
+    assert.equal(await page.getByLabel("2번 메모").inputValue(), "이 영역 확인");
+    await setClipboardImage();
+    await button("overall").fill("이전 작업");
+    await can.focus();
+    await pasteImage();
+    assert.equal(await button("fileName").textContent(),"클립보드.png");
+    await undoEdit();
+    assert.equal(await button("overall").inputValue(),"");
+    assert.equal(await button("count").textContent(),"0");
+    await click(.3,.4);
+    await page.getByLabel("1번 메모").fill("붙여넣은 이미지");
+    for (const field of [button("filePath"), button("overall"), page.getByLabel("1번 메모")]) {
+      await field.focus();
+      assert.ok(await field.evaluate(el=>["KeyV","KeyZ"].every(code=>el.dispatchEvent(
+        new KeyboardEvent("keydown",{ctrlKey:true,code,key:code.at(-1).toLowerCase(),bubbles:true,cancelable:true})))));
+    }
+    const pasted = await save("클립보드 저장");
+    assert.equal(pasted.project.screens[0].annotations[0].memo,"붙여넣은 이미지");
+    assert.deepEqual(await fs.readFile(path.join(pasted.dir,"original","클립보드.png")),
+      Buffer.from(pasted.project.screens[0].png.split(",")[1],"base64"));
+    assert.ok(await app.evaluate(({nativeImage}, {input, png}) =>
+      nativeImage.createFromPath(input).toBitmap().equals(nativeImage.createFromDataURL(png).toBitmap()),
+      {input, png:pasted.project.screens[0].png}), "Clipboard image pixels must match the copied image");
+    console.log("PASS Ctrl+V 이미지 열기·취소·원본 저장, Ctrl+Z 추가·이동·삭제·메모와 번호 복원, 입력란 보호");
+    // Replacing an edited project must prompt until undo returns to the saved revision.
+    await click(.7,.6);
+    cancelReplace = true;
+    await open(jpg);
+    assert.equal(cancelReplace, false);
+    assert.equal(await button("count").textContent(), "2");
+    await can.focus();
+    await undoEdit();
+    assert.equal(await button("count").textContent(), "1");
+    cancelReplace = true;
+    await open(pasted.file);
+    assert.equal(cancelReplace, true);
+    cancelReplace = false;
+    assert.equal(await page.getByLabel("1번 메모").inputValue(), "붙여넣은 이미지");
+    assert.equal(await button("toast").isHidden(), true);
+    console.log("PASS 저장 후 추가 편집 시 교체 확인, 취소 후 작업 보존, 실행 취소로 저장 시점 복원");
     const pptx = path.join(dir, "sample.pptx"), pptxHash = await sha(pptx);
     const priorName = await button("fileName").textContent();
     await open(pptx);
@@ -485,20 +594,84 @@ async function run() {
     assert.equal(await button("fileName").textContent(),"sample.jpg");
     const jpgInput=await save("JPG 원본");
     assert.equal(await sha(path.join(jpgInput.dir,"original","sample.jpg")),before[1]);
+    await button("viewport").evaluate(el => {
+      for (let i=0; i<11; i++) el.dispatchEvent(new WheelEvent("wheel", {ctrlKey:true,deltaY:-160,cancelable:true}));
+    });
+    assert.equal(await zoom.textContent(),"500%");
+    assert.ok(await button("zoomIn").isDisabled());
+    await button("zoomOut").click();
+    assert.equal(await zoom.textContent(),"490%");
+    await button("zoomIn").click();
+    assert.equal(await zoom.textContent(),"500%");
+    await viewport.evaluate(el => {
+      for (let i=0; i<13; i++) el.dispatchEvent(new WheelEvent("wheel", {ctrlKey:true,deltaY:160,cancelable:true}));
+    });
+    assert.equal(await zoom.textContent(), "50%");
+    assert.ok(await button("zoomOut").isDisabled());
+    await button("zoomIn").click();
+    assert.equal(await zoom.textContent(), "60%");
     const slideNames = ["슬라이드1.PNG", "슬라이드2.jpeg", "슬라이드10.png"];
     const [one, two, ten] = slideNames.map(name => path.join(dir, name));
     await fs.copyFile(input, one);
     await fs.copyFile(jpg, two);
     await fs.copyFile(input, ten);
     await open([ten, one, two]);
+    assert.equal(await zoom.textContent(), "100%");
     const rail = page.getByRole("navigation", {name:"슬라이드 이미지"});
     assert.deepEqual(await rail.locator(".page-title").allTextContents(), slideNames);
+    async function checkSlideKey(key, expected) {
+      await page.keyboard.press(key);
+      await button("busy").waitFor({state:"hidden"});
+      assert.equal(await page.locator("#slidePages [aria-current=page] .page-no").textContent(), String(expected));
+      assert.equal(await button("sideTitle").textContent(), "피드백 · " + expected + "페이지");
+    }
+    await checkSlideKey("ArrowUp", 1);
+    await checkSlideKey("ArrowDown", 2);
+    await checkSlideKey("Shift+ArrowDown", 2);
+    await checkSlideKey("ArrowDown", 10);
+    await checkSlideKey("ArrowDown", 10);
+    await checkSlideKey("ArrowUp", 2);
     await rail.getByRole("button", {name:slideNames[2]}).click();
     await button("busy").waitFor({state:"hidden"});
+    await rail.getByRole("button", {name:slideNames[2]}).focus();
+    await checkSlideKey("ArrowUp", 2);
+    assert.equal(await rail.locator("button:focus").getAttribute("aria-current"), "page");
+    await checkSlideKey("ArrowDown", 10);
     assert.equal(await button("sideTitle").textContent(), "피드백 · 10페이지");
     await click(.5,.5);
     const note = page.getByLabel("1번 메모", {exact:true});
     await note.fill("열 번째 슬라이드 검토");
+    await checkSlideKey("ArrowUp", 10);
+    await button("overall").focus();
+    await checkSlideKey("ArrowUp", 10);
+    await button("filePath").focus();
+    await checkSlideKey("ArrowUp", 10);
+    await button("save").click();
+    await button("saveCancel").focus();
+    await checkSlideKey("ArrowUp", 10);
+    await button("saveCancel").click();
+    await can.focus();
+    await checkSlideKey("ArrowUp", 2);
+    await checkSlideKey("ArrowDown", 10);
+    assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    await page.getByLabel("1번 피드백 삭제").click();
+    await checkSlideKey("ArrowUp", 2);
+    // A failed page change must not pop the undo entry or change the active slide.
+    await page.evaluate(() => {
+      const decode = Image.prototype.decode;
+      Image.prototype.decode = function () {
+        Image.prototype.decode = decode;
+        return Promise.reject(new Error("슬라이드 로딩 실패 시험"));
+      };
+    });
+    await undoEdit();
+    assert.match(await button("toastText").textContent(), /슬라이드 로딩 실패 시험/);
+    assert.equal(await rail.locator("[aria-current=page] .page-no").textContent(), "2");
+    assert.equal(await button("totalCount").textContent(), "전체 0개");
+    await undoEdit();
+    assert.equal(await note.inputValue(), "열 번째 슬라이드 검토");
+    assert.equal(await button("totalCount").textContent(), "전체 1개");
+    assert.equal(await rail.locator("[aria-current=page] .pin-badge").textContent(),"1");
     await drop([one, html]);
     assert.match(await button("toastText").textContent(), /이미지만/);
     const broken = path.join(dir, "슬라이드11.png");
@@ -557,9 +730,23 @@ async function run() {
       if (full) {
         await popup.getByRole("button", {name:"축소",exact:true}).click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "90%");
-        await popup.getByRole("button", {name:"확대",exact:true}).click();
+        for (let i=0; i<3; i++) await popup.locator("#zoomOut").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "50%");
+        assert.ok(await popup.locator("#zoomOut").isDisabled());
+        await popup.locator("#zoomReset").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
+        await popup.locator("#zoomOut").click();
+        await popup.locator("#zoomIn").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
         await popup.getByRole("button", {name:"확대",exact:true}).click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "110%");
+        for (let i=0; i<10; i++) await popup.locator("#zoomIn").click();
+        await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "500%");
+        assert.ok(await popup.locator("#zoomIn").isDisabled());
+        assert.equal(await popup.locator("#zoomValue").textContent(), "500%");
+        const factor = await app.evaluate(({webContents}) =>
+          webContents.getAllWebContents().find(w=>w.getURL().startsWith("af-local:")).getZoomFactor());
+        assert.equal(Math.round(factor * 100),500);
         await popup.locator("#zoomReset").click();
         await popup.waitForFunction(() => document.getElementById("zoomValue").textContent === "100%");
         await popup.getByRole("button", {name:"확대",exact:true}).click();
@@ -645,6 +832,9 @@ async function run() {
       document.body.dataset.remote,document.body.dataset.features];})()`);
     assert.deepEqual(metrics,["137","ok","blocked","undefined,undefined,undefined,undefined"]);
     assert.equal(requests, 0);
+    const noDeck = await dynamicPopup.evaluate(() => window.af.capture("slides"));
+    assert.equal(noDeck.ok,false);
+    assert.match(noDeck.error,/이동 버튼/);
     await dynamicPopup.getByRole("button",{name:"현재 화면 캡처",exact:true}).click();
     await page.waitForFunction(()=>document.getElementById("fileName").textContent === "dynamic.htm");
     console.log("PASS 로컬 JS·JSON 수치 자동 표시, 외부 요청·Node·IPC·소켓 차단");
@@ -699,6 +889,73 @@ async function run() {
     assert.equal(requests, 0);
     console.log("PASS 확인 없이 CSV 수치와 차트 자동 표시, 스크롤 아래 늦게 나타나는 수치의 전체 캡처");
 
+    const deckFile = path.join(dir,"발표 자료.html");
+    await fs.writeFile(deckFile, `<!doctype html><meta charset="utf-8"><style>
+      body { margin:0 } .slide {display:none;height:100vh} .active {display:block}
+      nav {position:fixed;bottom:5px}</style>
+      <section class="slide" style="background:#ff0000">1</section>
+      <section class="slide" style="background:#00ff00">2</section>
+      <section class="slide" style="background:#0000ff">3</section>
+      <nav><button onclick="go(-1)">‹ 이전</button><button onclick="go(1)">다음 ›</button></nav>
+      <script>let i=1; function go(n){i=(i+n+3)%3;
+        document.querySelectorAll('.slide').forEach((s,j)=>s.classList.toggle('active',i===j))} go(0);</script>`);
+    async function previewDeck(file) {
+      const opened = app.waitForEvent("window",p=>p!==page);
+      await open(file);
+      const win = await opened;
+      await win.locator("#captureSlides").click();
+      return win;
+    }
+    const deckPopup = await previewDeck(deckFile);
+    await deckPopup.waitForEvent("close",{timeout:25000});
+    const htmlRail = page.getByRole("navigation", {name:"HTML 슬라이드"});
+    await htmlRail.waitFor();
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2","3"]);
+    await checkSlideKey("ArrowDown", 2);
+    await click(.5,.5);
+    await page.getByLabel("1번 메모").fill("HTML 두 번째 장");
+    const htmlDeck = await save("HTML 슬라이드");
+    assert.equal(htmlDeck.project.source.kind, "html-slides");
+    assert.equal(await sha(path.join(htmlDeck.dir,"original",path.basename(deckFile))),await sha(deckFile));
+    assert.deepEqual((await fs.readdir(htmlDeck.dir)).filter(f=>f.endsWith(".jpg")),["feedback-slide-02.jpg"]);
+    const pixels = await app.evaluate(({nativeImage}, screens) => screens.map(s => {
+      const img=nativeImage.createFromDataURL(s.png);
+      return [...img.toBitmap().subarray(0,3)].reverse().map(n=>n>128?1:0);
+    }),htmlDeck.project.screens);
+    assert.deepEqual(pixels,[[1,0,0],[0,1,0],[0,0,1]]);
+    await open(htmlDeck.file);
+    assert.equal(await page.getByLabel("1번 메모").inputValue(),"HTML 두 번째 장");
+    await checkSlideKey("ArrowDown", 3);
+    console.log("PASS 500% 확대, HTML 중간 페이지에서 첫 장으로 이동, 모든 장의 색상·메모·원본·저장본 검증");
+    const numbered = path.join(dir,"페이지 번호.htm");
+    await fs.writeFile(numbered, `<!doctype html><meta charset="utf-8">
+      <form><button onclick="document.body.textContent='wrong'">다음</button></form>
+      <h1 id="visible">시작</h1>
+      <nav><button onclick="show(1)">1</button><button onclick="show(2)">2</button></nav>
+      <script>function show(i){setTimeout(()=>document.querySelector('h1').textContent='페이지 '+i,200)}</script>`);
+    const numberedPopup = await previewDeck(numbered);
+    await numberedPopup.locator("#captureSlides").click();
+    await numberedPopup.getByRole("button",{name:"슬라이드로 열기"}).waitFor();
+    assert.equal(await button("fileName").textContent(), "발표 자료.html");
+    await numberedPopup.locator("#captureSlides").click();
+    await numberedPopup.waitForEvent("close",{timeout:20000});
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "페이지 번호.htm");
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2"]);
+    await checkSlideKey("ArrowDown", 2);
+    const loop = path.join(dir,"순환.html");
+    await fs.writeFile(loop, `<!doctype html><meta charset="utf-8">
+      <style>body{margin:0;overflow:hidden}main{width:200vw;height:100vh;background:linear-gradient(90deg,red 50%,blue 50%)}
+      .blue main{transform:translateX(-100vw)}button{position:fixed;bottom:10px}</style>
+      <main></main><button aria-label="Next slide" onclick="document.body.classList.toggle('blue')">→</button>`);
+    const loopPopup = await previewDeck(loop);
+    await loopPopup.waitForEvent("close",{timeout:20000});
+    await page.waitForFunction(()=>document.getElementById("fileName").textContent === "순환.html");
+    assert.deepEqual(await htmlRail.locator(".page-no").allTextContents(),["1","2"]);
+    const widths = await htmlRail.locator("img").evaluateAll(imgs=>imgs.map(img=>img.naturalWidth));
+    assert.equal(widths[0],widths[1]);
+    assert.ok(widths[0] > 0 && widths[0] <= 1000);
+    console.log("PASS HTML 슬라이드 취소·재시도, 번호 버튼, 페이지 수 없는 순환 문서 중복 방지");
+
     const webWindow = app.waitForEvent("window", p => p !== page);
     await pathBox.fill(host + "/review");
     await page.locator(".btn-go").click();
@@ -706,6 +963,8 @@ async function run() {
     await web.waitForLoadState();
     await button("busy").waitFor({state:"hidden"});
     assert.equal(await web.locator("#scriptStatus").textContent(),"웹 미리보기 · 스크립트 차단");
+    assert.ok(await web.locator("#captureSlides").isHidden());
+    assert.equal(await web.evaluate(async () => (await window.af.capture("slides")).ok),false);
     await web.locator("#capture").click();
     await page.waitForFunction(() => document.getElementById("fileName").textContent === "127.0.0.1");
     assert.equal(requests,1,"Web previews must not execute page scripts.");
@@ -751,6 +1010,9 @@ async function run() {
     const simulatedPages = page.getByRole("navigation", {name:"PowerPoint 슬라이드"});
     assert.equal(await simulatedPages.locator("img").count(),2);
     assert.equal(await simulatedPages.getByRole("button",{name:"슬라이드 1"}).getAttribute("aria-current"),"page");
+    await checkSlideKey("ArrowDown", 2);
+    await checkSlideKey("ArrowUp", 1);
+    console.log("PASS 이미지·PowerPoint 슬라이드 ↑↓ 이동, 첫 장·마지막 장, 입력란과 저장 창 보호");
     await simulatedPages.getByRole("button",{name:"슬라이드 2"}).click();
     await button("busy").waitFor({state:"hidden"});await click(.5,.5);
     await page.getByLabel("1번 메모").fill("두 번째 화면");

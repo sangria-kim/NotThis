@@ -122,6 +122,7 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
       md.push("출처 주소: "+fence+" "+address+" "+fence, "");
     }
     if (project.overall?.trim()) md.push("## 전체 지시", "", memoText(project.overall.trim()), "");
+    const slides = isSlideDeck(project.source.kind);
     for(const [i,s] of marked.entries()){
       const item=map.get(s.id);
       const png=pngData(item.png,s.width,s.height);
@@ -129,15 +130,13 @@ async function writeBundle(parent,project,images,decode,name,originalFile) {
       bytes+=png.length+original.length;
       check(bytes<=MAX_BYTES,"저장본 용량이 200MB를 초과했습니다.");
       if(decode){decode(png,s.width,s.height);decode(original,s.width,s.height);}
-      const suffix=String(i+1).padStart(3,"0")+".png";
-      const slide = isSlideDeck(project.source.kind) ? String(s.slide).padStart(2,"0") : null;
-      const f = slide ? "slide-"+slide+".png" : "screen-"+suffix;
-      const originalFile = slide ? "original-slide-"+slide+".png" : "original-"+suffix;
-      await fs.writeFile(path.join(temp,originalFile),original,{flag:"wx"});
+      const suffix = slides ? "slide-" + String(s.slide).padStart(2, "0") : String(i+1).padStart(3, "0");
+      const f = (slides ? "" : "screen-") + suffix + ".png";
+      const originalName = "original-" + suffix + ".png";
+      await fs.writeFile(path.join(temp,originalName),original,{flag:"wx"});
       await fs.writeFile(path.join(temp,f),png,{flag:"wx"});
-      const feedbackFile=slide?"feedback-slide-"+slide+".jpg":"feedback-"+String(i+1).padStart(3,"0")+".jpg";
-      pending.push({item, file:feedbackFile, label:slide?"슬라이드 "+s.slide:"화면 "+(i+1)});
-      md.push("## "+(slide ? s.slide+"페이지 · " : "")+escape(s.label),"","- [표시 없는 원본 화면]("+originalFile+")",
+      pending.push({item, file:"feedback-"+suffix+".jpg", label:slides?"슬라이드 "+s.slide:"화면 "+(i+1)});
+      md.push("## "+(slides ? s.slide+"페이지 · " : "")+escape(s.label),"","- [표시 없는 원본 화면]("+originalName+")",
         "- [번호 표시 이미지]("+f+")","- 해상도: "+s.width+" × "+s.height+" px","");
       for(const a of s.annotations){
         md.push("- **#"+a.number+"**");

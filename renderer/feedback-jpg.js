@@ -1,12 +1,10 @@
 "use strict";
 (() => {
   const { isSlideDeck } = typeof module !== "undefined" ? require("./feedback") : window.feedback;
-  const MAX_SIDE = 16384, MAX_AREA = 32_000_000;
+  const { fits, MAX_SIDE, MAX_BYTES } = typeof module !== "undefined" ? require("./limits") : window.limits;
   const MARGIN = 32, PANEL = 640, PADDING = 24, BODY_Y = 112;
   const FAMILY = '"Pretendard Variable", "Segoe UI", sans-serif';
   const font = (weight = 400) => `${weight} 24px ${FAMILY}`;
-  const fits = (width, height) => Number.isInteger(width) && Number.isInteger(height)
-    && width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA;
   const limitError = () => new RangeError("피드백 JPG가 지원 크기를 초과했습니다.");
   const segmenter = new Intl.Segmenter("ko", { granularity: "grapheme" });
 
@@ -124,7 +122,7 @@
   }
   // Limit retained data URLs before IPC. The main process reserves all required
   // files first and enforces the exact decoded bundle size independently.
-  async function exporter(project, screens, budget = 200 * 1024 * 1024) {
+  async function exporter(project, screens, budget = MAX_BYTES) {
     let fontFailed = false;
     if (screens.length) {
       try { await api.ready(); } catch { fontFailed = true; }

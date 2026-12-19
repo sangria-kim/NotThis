@@ -20,15 +20,18 @@ const {
   localPath,
   resolveInputPath,
   jpegSize,
+  pngScreen,
   validate,
   size,
   readLimited,
   check,
   MAX_BYTES,
 } = require("./model");
+const { MIN_ZOOM, MAX_ZOOM } = require("../renderer/limits");
 const { serve } = require("./local-html");
 const {parseWebAddress, readableAddress, previewTarget} = require("./web-address");
-const {waitForRender} = require("./preview-render");
+const {waitForRender, htmlSnapshot} = require("./preview-render");
+const {captureSlides} = require("./html-slides");
 const { readSlides, readSlideImages } = require("./slides");
 const { writeBundle } = require("./save-bundle");
 const { workspacePaths } = require("./workspace-paths");
@@ -64,14 +67,16 @@ const prefs = {
   spellcheck: false,
   webviewTag: false,
 };
-const filters = [
-  { name:"지원 파일", extensions:["png","jpg","jpeg","html","htm","md","pptx","ppt","afreview"] },
+const fileTypes = [
   { name:"이미지", extensions:["png","jpg","jpeg"] },
   { name:"HTML", extensions:["html","htm"] },
   { name:"Markdown", extensions:["md"] },
   { name:"PowerPoint", extensions:["pptx","ppt"] },
   { name:"저장본", extensions:["afreview"] },
 ];
+const supported = fileTypes.flatMap(type => type.extensions);
+const filters = [{name:"지원 파일", extensions:supported}, ...fileTypes];
+
 function lockContents(wc, allowRedirect) {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("will-attach-webview", (e) => e.preventDefault());
@@ -91,14 +96,7 @@ function screenFor(bytes, label) {
   check(!img.isEmpty(), "이미지가 손상되어 읽을 수 없습니다.");
   const { width, height } = img.getSize();
   size(width, height);
-  return {
-    id: randomUUID(),
-    label,
-    width,
-    height,
-    png: "data:image/png;base64," + img.toPNG().toString("base64"),
-    annotations: [],
-  };
+  return pngScreen(img.toPNG(), label);
 }
 function decode(bytes, w, h) {
   const img = nativeImage.createFromBuffer(bytes);
@@ -220,7 +218,6 @@ async function openHTML(file, address, remote = null) {
     if (preview === current) preview = null;
     if (!view.webContents.isDestroyed()) view.webContents.close();
     if (!remote) ses.protocol.unhandle("af-local");
-    if (main && !main.isDestroyed()) main.webContents.send("preview-closed");
   });
   try {
     await win.loadFile(path.join(renderer, "preview.html"), {query:{mode:remote ? "web" : "local"}});
@@ -243,7 +240,7 @@ async function openHTML(file, address, remote = null) {
     throw err;
   }
 }
-const HTML_ZOOM = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const HTML_ZOOM = [MIN_ZOOM, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, MAX_ZOOM];
 function zoomHTML(direction) {
   check(preview && !preview.capturing, "캡처가 끝날 때까지 기다려 주세요.");
   check([-1, 0, 1].includes(direction), "배율 변경 요청이 올바르지 않습니다.");
@@ -254,60 +251,33 @@ function zoomHTML(direction) {
   preview.zoomIndex = index;
   return HTML_ZOOM[index];
 }
-async function captureFullPage(wc, pixelRatio) {
-  const cdp = wc.debugger;
-  check(!cdp.isAttached(), "다른 캡처가 끝난 뒤 다시 시도해 주세요.");
-  cdp.attach("1.3");
-  try {
-    const { cssContentSize: rect } = await cdp.sendCommand("Page.getLayoutMetrics");
-    check(rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
-      && rect.width > 0 && rect.height > 0, "전체 화면 크기를 확인할 수 없습니다.");
-    const capture = { x: rect.x, y: rect.y, width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
-    const { width, height } = capture;
-    check(width <= 100000 && height <= 100000, "페이지가 너무 큽니다. 현재 화면 캡처를 이용해 주세요.");
-    // Keep large pages within the same pixel budget as other saved snapshots.
-    const outputScale = Math.min(1, 16000 / width, 16000 / height, Math.sqrt(31000000 / (width * height)));
-    const { data } = await cdp.sendCommand("Page.captureScreenshot", {
-      format: "png", fromSurface: true, captureBeyondViewport: true,
-      clip: { ...capture, scale: outputScale / Math.max(1, pixelRatio || 1) },
-    });
-    return { bytes: Buffer.from(data, "base64"), capture };
-  } finally {
-    if (!wc.isDestroyed() && cdp.isAttached()) cdp.detach();
-  }
-}
 async function captureHTML(scope) {
   const current = preview;
   check(current, "HTML 미리보기를 먼저 열어 주세요.");
-  check(["visible", "full"].includes(scope), "캡처 범위가 올바르지 않습니다.");
+  check(["visible", "full", "slides"].includes(scope), "캡처 범위가 올바르지 않습니다.");
   check(!current.capturing, "캡처가 끝날 때까지 기다려 주세요.");
   current.capturing = true;
+  current.cancelled = false;
   const { view, file, win } = current;
   const wc = view.webContents;
   try {
-    if (current.dynamic) await waitForRender(wc, scope === "full");
-    const { pixelRatio, ...visible } = await wc.executeJavaScriptInIsolatedWorld(1001, [{
-      code: "({x:window.scrollX,y:window.scrollY,width:innerWidth,height:innerHeight,pixelRatio:devicePixelRatio})",
-    }]);
-    let bytes, capture;
-    const full = scope === "full";
-    if (full) {
-      try {
-        ({ bytes, capture } = await captureFullPage(wc, pixelRatio));
-      } catch (err) {
-        if (/[가-힣]/.test(err.message)) throw err;
-        throw new Error("전체 화면을 캡처할 수 없습니다. 현재 화면 캡처를 이용해 주세요.");
-      }
+    let screens;
+    if (scope === "slides") {
+      check(!current.remote && current.dynamic && current.originalHTML, "로컬 UTF-8 HTML에서만 슬라이드를 가져올 수 있습니다.");
+      screens = await captureSlides(wc, {
+        snapshot: number => htmlSnapshot(wc, true, number),
+        originalSize: current.originalHTML.length,
+        progress: (count, total) => win.webContents.send("slide-progress", count, total),
+        cancelled: () => current.cancelled || preview !== current || win.isDestroyed(),
+      });
+      if (!screens || current.cancelled) return false;
     } else {
-      const snap = await wc.capturePage();
-      check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
-      bytes = snap.toPNG();
-      capture = visible;
+      const full = scope === "full";
+      if (current.dynamic) await waitForRender(wc, full);
+      screens = [await htmlSnapshot(wc, full)];
     }
     check(preview === current && !win.isDestroyed(), "미리보기 창이 닫혔습니다.");
-    const screen = screenFor(bytes, full ? "전체 화면" : "현재 화면");
-    screen.capture = capture;
-    const project = newProject(file, "html", [screen]);
+    const project = newProject(file, scope === "slides" ? "html-slides" : "html", screens);
     if (current.address) project.source.address = current.address;
     check(current.remote || current.originalHTML, "원본 HTML을 읽지 못했습니다.");
     const result = current.remote ? {project}
@@ -370,6 +340,18 @@ function imageScreen(bytes, name) {
 function openImage(bytes, name) {
   return withOriginal({project:newProject(name, "image", [imageScreen(bytes, name)])}, name, bytes);
 }
+handle("paste-image", async () => {
+  const items = await clipboard.read();
+  const image = items.find(item => item.types.includes("image/png"));
+  check(image, "클립보드에 이미지가 없습니다. 화면을 캡처하거나 이미지를 복사해 주세요.");
+  const blob = await image.getType("image/png");
+  check(blob.size <= MAX_BYTES, "이미지가 200MB를 초과했습니다.");
+  // Keep the clipboard PNG intact in both the project and its original file.
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const name = "클립보드.png";
+  const project = newProject(name, "image", [pngScreen(bytes, name)]);
+  return withOriginal({project}, name, bytes);
+});
 async function openWebImage(remote) {
   const base = remote.pathname.split("/").pop();
   const name = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(base) || base.length > 180
@@ -407,14 +389,10 @@ handle("open", async (input, typed) => {
   const file = await resolveInputPath(input);
   const ext = path.extname(file).toLowerCase(),
     name = path.basename(file);
+  check(supported.includes(ext.slice(1)),
+    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PowerPoint 또는 저장본을 열어 주세요.");
   if (ext === ".pptx" || ext === ".ppt")
     return {project:newProject(file, "pptx", await readSlides(file, screenFor))};
-  check(
-    [".png", ".jpg", ".jpeg", ".htm", ".html", ".md", ".afreview"].includes(
-      ext,
-    ),
-    "지원하지 않는 형식입니다. PNG, JPG, HTML, Markdown, PowerPoint 또는 저장본을 열어 주세요.",
-  );
   if (ext === ".html" || ext === ".htm") return openHTML(file, address);
   const bytes = await readLimited(file, ext === ".md" ? 500_000 : MAX_BYTES);
   if(ext === ".md"){
@@ -435,6 +413,9 @@ handle("open", async (input, typed) => {
   return openImage(bytes, name);
 });
 handle("capture", captureHTML, true);
+handle("cancel-slides", () => {
+  if (preview?.capturing) preview.cancelled = true;
+}, true);
 handle("previewZoom", zoomHTML, true);
 let saveParent=null, writing=false;
 handle("saveDefaults", async () => {
@@ -460,7 +441,7 @@ handle("save", async (p, images, name) => {
     saveParent=null;
     let copied=false;
     try {
-      clipboard.writeText(folder);
+      await clipboard.writeText(folder);
       copied=true;
     } catch {
       // The files are already committed. Report a copy failure without retrying the save.

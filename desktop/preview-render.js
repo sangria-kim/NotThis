@@ -1,4 +1,5 @@
 "use strict";
+const { check, pngScreen } = require("./model");
 
 // Run only in an isolated world. Page code cannot replace the helpers we use
 // for inspecting layout or deciding when to capture.
@@ -58,4 +59,58 @@ async function waitForRender(wc, full = false) {
   }
 }
 
-module.exports = {waitForRender};
+async function captureFullPage(wc, pixelRatio, bounds) {
+  const cdp = wc.debugger;
+  check(!cdp.isAttached(), "다른 캡처가 끝난 뒤 다시 시도해 주세요.");
+  cdp.attach("1.3");
+  try {
+    const { cssContentSize: rect } = await cdp.sendCommand("Page.getLayoutMetrics");
+    check(rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
+      && rect.width > 0 && rect.height > 0, "전체 화면 크기를 확인할 수 없습니다.");
+    const capture = { x: rect.x, y: rect.y, width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+    // A carousel often parks the other slides outside the clipped viewport.
+    if (bounds?.clipX) { capture.x = bounds.x; capture.width = bounds.width; }
+    if (bounds?.clipY) { capture.y = bounds.y; capture.height = bounds.height; }
+    const { width, height } = capture;
+    check(width <= 100000 && height <= 100000, "페이지가 너무 큽니다. 현재 화면 캡처를 이용해 주세요.");
+    // Keep large pages within the same pixel budget as other saved snapshots.
+    const outputScale = Math.min(1, 16000 / width, 16000 / height, Math.sqrt(31000000 / (width * height)));
+    const { data } = await cdp.sendCommand("Page.captureScreenshot", {
+      format: "png", fromSurface: true, captureBeyondViewport: true,
+      clip: { ...capture, scale: outputScale / Math.max(1, pixelRatio || 1) },
+    });
+    return { bytes: Buffer.from(data, "base64"), capture };
+  } finally {
+    if (!wc.isDestroyed() && cdp.isAttached()) cdp.detach();
+  }
+}
+function previewBounds() {
+  const styles = [document.documentElement, document.body].filter(Boolean).map(el => getComputedStyle(el));
+  const clipped = axis => styles.some(style => ["hidden","clip"].includes(style[axis]));
+  return {x:scrollX, y:scrollY, width:innerWidth, height:innerHeight, pixelRatio:devicePixelRatio,
+    clipX:clipped("overflowX"), clipY:clipped("overflowY")};
+}
+async function htmlSnapshot(wc, full, slide) {
+  const bounds = await wc.executeJavaScriptInIsolatedWorld(1001, [{code:"(" + previewBounds + ")()"}]);
+  let bytes, capture;
+  if (full) {
+    try {
+      ({ bytes, capture } = await captureFullPage(wc, bounds.pixelRatio, slide ? bounds : null));
+    } catch (err) {
+      if (/[가-힣]/.test(err.message)) throw err;
+      throw new Error("전체 화면을 캡처할 수 없습니다. 현재 화면 캡처를 이용해 주세요.");
+    }
+  } else {
+    const snap = await wc.capturePage();
+    check(!snap.isEmpty(), "현재 화면을 캡처할 수 없습니다.");
+    bytes = snap.toPNG();
+    const {x,y,width,height} = bounds;
+    capture = {x,y,width,height};
+  }
+  const screen = pngScreen(bytes, slide ? "슬라이드 " + slide : full ? "전체 화면" : "현재 화면");
+  screen.capture = capture;
+  if (slide) screen.slide = slide;
+  return screen;
+}
+
+module.exports = {waitForRender, htmlSnapshot};

@@ -1,24 +1,17 @@
 "use strict";
+const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { fileURLToPath } = require("node:url");
 const { isSlideDeck } = require("../renderer/feedback");
-
-const MAX_AREA = 32_000_000;
-const MAX_BYTES = 200 * 1024 * 1024;
+const { fits, MAX_BYTES, MAX_SCREENS, MAX_ANNOTATIONS } = require("../renderer/limits");
 const PREFIX = "data:image/png;base64,";
 function check(ok, message) {
   if (!ok) throw new Error(message);
 }
 function size(width, height) {
   check(
-    Number.isInteger(width) &&
-      Number.isInteger(height) &&
-      width > 0 &&
-      height > 0 &&
-      width <= 16384 &&
-      height <= 16384 &&
-      width * height <= MAX_AREA,
+    fits(width, height),
     "지원하는 이미지 크기를 초과했거나 이미지가 손상되었습니다.",
   );
 }
@@ -27,6 +20,17 @@ function string(s, max = 256) {
 }
 function point(p) {
   return p && [p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
+}
+// Only for PNG output from Electron. Imported projects still go through pngData.
+function pngScreen(bytes, label) {
+  check(bytes.length >= 24, "PNG 스냅샷을 읽을 수 없습니다.");
+  const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+  size(width, height);
+  return {
+    id: randomUUID(), label, width, height,
+    png: PREFIX + bytes.toString("base64"),
+    annotations: [],
+  };
 }
 function pngData(data, width, height) {
   check(
@@ -68,7 +72,7 @@ function validate(project, decode) {
   check(
     Array.isArray(project.screens) &&
       project.screens.length > 0 &&
-      project.screens.length <= 500,
+      project.screens.length <= MAX_SCREENS,
     "프로젝트 화면 목록이 올바르지 않습니다.",
   );
   const slides = new Set();
@@ -92,7 +96,7 @@ function validate(project, decode) {
       );
       slides.add(s.slide);
     }
-    if (src.kind === "html")
+    if (src.kind === "html" || src.kind === "html-slides")
       check(
         s.capture &&
           [s.capture.x, s.capture.y].every(Number.isFinite) &&
@@ -106,7 +110,7 @@ function validate(project, decode) {
     check(total < MAX_BYTES, "프로젝트 용량이 200MB를 초과했습니다.");
     if (decode) decode(bytes, s.width, s.height);
     check(
-      Array.isArray(s.annotations) && s.annotations.length <= 10000,
+      Array.isArray(s.annotations) && s.annotations.length <= MAX_ANNOTATIONS,
       "주석 목록이 올바르지 않습니다.",
     );
     const numbers = new Set();
@@ -252,8 +256,9 @@ module.exports = {
   validate,
   size,
   pngData,
+  pngScreen,
   readLimited,
   check,
   MAX_BYTES,
-  PREFIX,
+  MAX_SCREENS,
 };

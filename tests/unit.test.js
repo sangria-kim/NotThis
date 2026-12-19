@@ -14,6 +14,7 @@ const {
   MAX_BYTES,
 } = require("../desktop/model");
 const { resolveAsset, serve } = require("../desktop/local-html");
+const { htmlSnapshot } = require("../desktop/preview-render");
 const { slideFiles, readSlideImages, readSlides } = require("../desktop/slides");
 const fixtures = path.join(__dirname, "fixtures");
 const jpegFixture = require("node:fs").readFileSync(path.join(fixtures, "sample.jpg"));
@@ -59,9 +60,41 @@ test("프로젝트 저장 형식과 핀·자유선 좌표", async () => {
   const p = await project();
   assert.deepEqual(validate(JSON.parse(JSON.stringify(p))), p);
 });
+test("현재 화면 캡처는 PNG 원본 픽셀과 페이지 좌표를 따로 보존한다", async () => {
+  const png = await fs.readFile(path.join(fixtures, "sample.png"));
+  const capture = { x:12, y:60, width:320, height:200 };
+  const wc = {
+    executeJavaScriptInIsolatedWorld: async () => ({...capture, pixelRatio:2}),
+    capturePage: async () => ({isEmpty:() => false, toPNG:() => png}),
+  };
+  const screen = await htmlSnapshot(wc, false);
+  assert.deepEqual(screen.capture, capture);
+  assert.deepEqual([screen.width, screen.height], [640, 400]);
+  assert.equal(screen.png, "data:image/png;base64," + png.toString("base64"));
+  assert.equal(screen.slide, undefined);
+  const p = {version:1, source:{kind:"html", name:"test.html"}, screens:[screen], activeId:screen.id};
+  assert.equal(validate(p), p);
+});
+test("전체 화면 캡처가 실패해도 다음 시도를 위해 디버거 연결을 해제한다", async () => {
+  let attached = false;
+  const wc = {
+    executeJavaScriptInIsolatedWorld: async () => ({pixelRatio:1}),
+    isDestroyed: () => false,
+    debugger: {
+      isAttached: () => attached,
+      attach: () => { attached = true; },
+      detach: () => { attached = false; },
+      sendCommand: async () => { throw new Error("capture failed"); },
+    },
+  };
+  await assert.rejects(htmlSnapshot(wc, true), /전체 화면을 캡처할 수 없습니다/);
+  assert.equal(attached, false);
+});
 test("버전, 크기, 빈 화면, 잘못된 번호·좌표·중복 ID·손상된 이미지 거부", async () => {
   const edits = [
     (p) => (p.version = 2),
+    (p) => (p.source.kind = "constructor"),
+    (p) => (p.source.kind = ["pptx"]),
     (p) => (p.screens = []),
     (p) => (p.activeId = "x"),
     (p) => (p.screens[0].width = 1e5),
@@ -323,6 +356,21 @@ test("이미지 묶음의 저장본에는 유효하고 고유한 슬라이드 �
   assert.deepEqual(require("../renderer/feedback").exportScreens(p), [p.screens[0]]);
 });
 
+test("HTML 슬라이드 저장본은 캡처 크기와 슬라이드 번호를 함께 검증한다", async () => {
+  const p = await project();
+  p.source = {kind:"html-slides", name:"발표.html"};
+  const [first] = p.screens;
+  first.slide = 1;
+  assert.throws(() => validate(p), /HTML 캡처/);
+  first.capture = {x:0, y:0, width:640, height:400};
+  const second = {...first, id:"second", annotations:[]};
+  p.screens.push(second);
+  assert.throws(() => validate(p), /슬라이드 번호/);
+  second.slide = 2;
+  assert.equal(validate(p),p);
+  assert.deepEqual(require("../renderer/feedback").exportScreens(p),[first]);
+});
+
 test("한글·공백·%가 있는 일반 경로와 로컬 file 주소", async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "af-path-test-"));
   t.after(() => fs.rm(temp, { recursive:true, force:true }));
@@ -491,10 +539,13 @@ test("가로·세로·긴 화면과 많은 메모, 아래 대체 배치, 페이�
     Object.assign(s,{width,height});
     assert.throws(() => composite.layout(p,s,measure),/지원 크기/);
   }
-  for (const [w,h] of [[16384,1],[1,16384],[4000,8000],[4000,8001],[16385,1],[0,10],[1.5,10]]) {
-    let valid = true;
-    try { size(w,h); } catch { valid = false; }
-    assert.equal(composite.fits(w,h),valid,`${w} × ${h}`);
+  for (const [w,h] of [[16384,1],[1,16384],[4000,8000]]) {
+    assert.equal(composite.fits(w,h), true);
+    assert.doesNotThrow(() => size(w,h));
+  }
+  for (const [w,h] of [[4000,8001],[16385,1],[1,16385],[0,10],[1.5,10]]) {
+    assert.equal(composite.fits(w,h), false);
+    assert.throws(() => size(w,h), /이미지 크기/);
   }
   Object.assign(s,{width:640,height:400});
   s.annotations = Array.from({length:80},(_,i)=>({number:i+1,memo:`한글 메모 ${i+1}`}));

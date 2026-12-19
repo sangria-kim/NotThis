@@ -22,7 +22,18 @@ body {
 .actions { gap: 8px; }
 #scriptStatus.warning { color: var(--error); }
 #scriptStatus { color: var(--muted); font-size: 11px; }
-@media (max-width: 690px) { body { padding-inline: 8px; font-size: 12px; } button { padding-inline: 5px; } }
+body > div:first-child { min-width: 0; }
+#scriptStatus { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#captureSlides { min-width: 8em; }
+@media (max-width: 760px) {
+  body { padding-inline: 8px; font-size: 12px; }
+  .actions button { padding-inline: 5px; }
+  .actions, .captures, .zoom { gap: 4px; }
+}
+@media (max-width: 610px) {
+  body > div:first-child b { display:none; }
+  #scriptStatus { white-space:normal; max-height: 3.5em; }
+}
 .zoom button {
   min-width: 32px;
   padding-inline: 7px;
@@ -31,6 +42,7 @@ body {
 }
 #zoomReset { min-width: 54px; font-variant-numeric: tabular-nums; }
 button:disabled { opacity: .55; cursor: wait; }
+.zoom button:disabled { cursor: default; }
 button {
   font: inherit;
   border: 0;
