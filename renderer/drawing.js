@@ -102,9 +102,9 @@ window.drawing = (() => {
     if (active) badge(c,active,geometry(active,w,h,!!view),true);
     region(c,view?.preview,w,h,line,.14);
   }
-  function hitBadge(annotations, p, w, h, options = {}) {
-    return annotations.slice().reverse().find((a) => {
-      const b=geometry(a,w,h,options.display);
+  function hitBadge(annotations, p, w, h) {
+    return annotations.findLast((a) => {
+      const b=geometry(a,w,h,true);
       return ((p.x*w-b.x)/(b.rx+3))**2+((p.y*h-b.y)/(b.ry+3))**2<=1;
     });
   }

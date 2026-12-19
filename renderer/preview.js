@@ -22,8 +22,8 @@ async function perform(operation, onSuccess) {
     alert(error.message);
   } finally {
     for (const button of controls) button.disabled = false;
-    document.getElementById("zoomIn").disabled = zoom >= 5;
-    document.getElementById("zoomOut").disabled = zoom <= 0.5;
+    document.getElementById("zoomIn").disabled = zoom >= window.limits.MAX_ZOOM;
+    document.getElementById("zoomOut").disabled = zoom <= window.limits.MIN_ZOOM;
   }
 }
 for (const [id, direction] of [["zoomOut", -1], ["zoomReset", 0], ["zoomIn", 1]]) {

@@ -1,6 +1,6 @@
 "use strict";
 const { createHash } = require("node:crypto");
-const { check, MAX_BYTES } = require("./model");
+const { check, MAX_BYTES, MAX_SCREENS } = require("./model");
 const { waitForRender } = require("./preview-render");
 
 // Executed in the preview's isolated world. Resolve controls again after
@@ -91,7 +91,7 @@ async function inspect(wc, command = null) {
 async function captureSlides(wc, {snapshot, progress, cancelled, originalSize}) {
   const missing = "슬라이드 이동 버튼을 찾지 못했습니다. 현재 화면 또는 전체 화면 캡처를 이용해 주세요.";
   const incomplete = "슬라이드 순서를 확인할 수 없습니다. 첫 페이지에서 다시 시도해 주세요.";
-  const limit = "슬라이드는 한 번에 최대 500장까지 가져올 수 있습니다.";
+  const limit = `슬라이드는 한 번에 최대 ${MAX_SCREENS}장까지 가져올 수 있습니다.`;
   const screens = [], seen = new Set();
   let bytes = originalSize;
   async function read(command = null) {
@@ -105,7 +105,7 @@ async function captureSlides(wc, {snapshot, progress, cancelled, originalSize}) 
   let state = await read();
   if (!state) return null;
   const total = state.total;
-  check(total <= 500, limit);
+  check(total <= MAX_SCREENS, limit);
   check(state.next || state.prev || state.pager, missing);
   if (state.pager && state.index !== 1) {
     state = await read(1);
@@ -119,7 +119,7 @@ async function captureSlides(wc, {snapshot, progress, cancelled, originalSize}) 
       const key = fingerprint(await snapshot(1));
       if (visited.has(key) || cancelled()) break;
       visited.add(key);
-      check(visited.size <= 500, limit);
+      check(visited.size <= MAX_SCREENS, limit);
       state = await read("prev");
       if (!state) return null;
     }
@@ -147,7 +147,7 @@ async function captureSlides(wc, {snapshot, progress, cancelled, originalSize}) 
       }
       seen.add(key);
     }
-    check(number <= 500, limit);
+    check(number <= MAX_SCREENS, limit);
     bytes += screen.png.length;
     check(bytes < MAX_BYTES, "프로젝트 용량이 200MB를 초과했습니다. 이미지 크기를 줄여 다시 시도해 주세요.");
     screens.push(screen);

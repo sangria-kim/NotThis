@@ -16,5 +16,4 @@ contextBridge.exposeInMainWorld("af", {
   dirty: (value) => ipcRenderer.send("dirty", value),
   onPreviewIssue: (fn) => ipcRenderer.on("preview-issue", (_e, message) => fn(message)),
   onCapture: (fn) => ipcRenderer.on("captured", (_e, result) => fn(result)),
-  onClosePreview: (fn) => ipcRenderer.on("preview-closed", () => fn()),
 });
